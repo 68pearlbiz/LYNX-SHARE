@@ -648,7 +648,7 @@ void detach (juce::Component& c)
 
 bool isAttached (const juce::Component& c)
 {
-    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)));
+    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)))
     return false;
     #if JUCE_WINDOWS
     // JUCE can rebuild the native window on its own (setUsingNativeTitleBar, setResizable,
@@ -659,22 +659,6 @@ bool isAttached (const juce::Component& c)
    #else
     return true;
    #endif
-}
-
-bool reattachIfNeeded (juce::Component& c, juce::Component& area)
-{
-    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)))
-        return false;
-    if (isAttached (c) && c.getProperties().getWithDefault ("lynxNativeParent", 0) == topHandle (area))
-        return false;                       // really a child of the main window: fine
-    const auto bounds = boundsIn (c, area); // orphaned: dock it again
-    const auto visible = c.isVisible();
-    detach (c);
-    if (! attach (c, area))
-        return false;
-    place (c, area, bounds);
-    c.setVisible (visible);
-    return true;
 }
 
 void place (juce::Component& c, const juce::Component& area, juce::Rectangle<int> boundsInArea)
@@ -712,21 +696,6 @@ bool isPlacedAt (const juce::Component& c, const juce::Component& area, juce::Re
 juce::Rectangle<int> boundsIn (const juce::Component& c, const juce::Component&)
 {
     return isAttached (c) ? c.getBounds() - placedOrigin (c) : c.getBounds();
-}
-
-bool reattachIfNeeded (juce::Component& c, juce::Component& area)
-{
-    if (! isAttached (c))
-        return false;
-    const auto parent = (juce::pointer_sized_int) (juce::int64) c.getProperties().getWithDefault ("lynxNativeParent", (juce::int64) 0);
-    if (parent == (juce::pointer_sized_int) topHandle (area))
-        return false;
-    const auto visible = c.isVisible();
-    detach (c);
-    if (! attach (c, area))
-        return false;
-    c.setVisible (visible);
-    return true;
 }
 
 void refresh (juce::Component& c, juce::Component& area)
