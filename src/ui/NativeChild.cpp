@@ -636,7 +636,8 @@ bool attach (juce::Component& c, juce::Component& area, int styleFlags)
 
 void detach (juce::Component& c)
 {
-    if (! isAttached (c))
+    // key on the properties (not isAttached) so a stale "docked" state is also cleaned
+    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)))
         return;
     const auto bounds = c.getBounds() - placedOrigin (c);
     for (const auto* key : { "lynxNativeChild", "lynxNativeParent", "lynxNativeX", "lynxNativeY" })
@@ -647,7 +648,33 @@ void detach (juce::Component& c)
 
 bool isAttached (const juce::Component& c)
 {
-    return c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false);
+    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)));
+    return false;
+    #if JUCE_WINDOWS
+    // JUCE can rebuild the native window on its own (setUsingNativeTitleBar, setResizable,
+    // a look-and-feel change): the new window then has no parent, though the properties still say "attached".
+    auto* peer = c.getPeer();
+    auto* hwnd = peer != nullptr ? static_cast<HWND> (peer->getNativeHandle()) : nullptr;
+    return hwnd != nullptr && (GetWindowLongPtr (hwnd, GWL_STYLE) & WS_CHILD) != 0;
+   #else
+    return true;
+   #endif
+}
+
+bool reattachIfNeeded (juce::Component& c, juce::Component& area)
+{
+    if (! (c.isOnDesktop() && (bool) c.getProperties().getWithDefault ("lynxNativeChild", false)))
+        return false;
+    if (isAttached (c) && c.getProperties().getWithDefault ("lynxNativeParent", 0) == topHandle (area))
+        return false;                       // really a child of the main window: fine
+    const auto bounds = boundsIn (c, area); // orphaned: dock it again
+    const auto visible = c.isVisible();
+    detach (c);
+    if (! attach (c, area))
+        return false;
+    place (c, area, bounds);
+    c.setVisible (visible);
+    return true;
 }
 
 void place (juce::Component& c, const juce::Component& area, juce::Rectangle<int> boundsInArea)
