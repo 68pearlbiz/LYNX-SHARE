@@ -3660,6 +3660,8 @@ void ChannelRackComponent::mouseDrag (const juce::MouseEvent& e)
     {
         setValue (knobDrag, knobRow, drag.update (e, specFor (knobDrag, knobRow)));
         showTip (knobDrag, knobRow, false);
+        // (the levels broadcast repaints the knob only on its next sync pass: as every other knob (ctlui::Knob),
+        repaint (controlBounds (knobDrag, knobRow).expanded (2));
         return;
     }
 
