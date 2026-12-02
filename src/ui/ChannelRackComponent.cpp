@@ -3810,7 +3810,7 @@ void ChannelRackComponent::mouseUp (const juce::MouseEvent& e)
     laneScaleFrom.clear();
 
     if (knobDrag != Area::none)
-        repaint();
+        repaint(controlBounds (knobDrag, knobRow).expand (2)); // (the same accent goes, the same rect as the drag's)
 
     knobDrag = Area::none;
     drag.end();
