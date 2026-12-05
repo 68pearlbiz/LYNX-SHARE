@@ -1,5 +1,5 @@
 ---
-source: 96c7b1f3ff
+source: 727036bba8
 ---
 Questa pagina percorre una volta l'intero cammino: un pattern di batteria, una melodia, un arrangiamento, un mix e un file esportato. Ogni parte rimanda alla pagina che tratta la sua finestra per intero. Se a un certo punto non senti nulla, vedi [Configurazione audio](/wiki/audio-setup/).
 
@@ -12,7 +12,7 @@ Questa pagina percorre una volta l'intero cammino: un pattern di batteria, una m
 5. Dai alle righe Clap, Hat e Snare i loro step.
 6. Premi `F2` per dare un nome e un colore al pattern.
 
-Per aggiungere un suono che non c'è, fai clic sulla casella `+ aggiungi canale` sotto l'ultima riga e scegli uno strumento dal menu. Per usare un sample tuo, apri il [Browser](/wiki/browser/) con `Alt+F8`, fai clic su un file audio per ascoltarlo e fai doppio clic per aggiungerlo come nuovo canale.
+Per aggiungere un suono che non c'è, fai clic sulla casella `+ aggiungi canale` sotto l'ultima riga e scegli uno strumento dal menu. Per usare un sample tuo, apri il [Browser](/wiki/browser/) con `Alt+F8`, fai clic su un file audio per ascoltarlo e trascinalo nel Channel Rack per aggiungerlo come nuovo canale.
 
 ## Scrivere una melodia
 
@@ -44,7 +44,7 @@ Per aggiungere un suono che non c'è, fai clic sulla casella `+ aggiungi canale`
 
 ![La finestra di esportazione: intervallo e coda a sinistra, formato, profondità di bit e frequenza di campionamento a destra, opzioni del mix sotto](/assets/img/wiki/export.webp)
 
-1. Premi `Ctrl+S` e salva prima il progetto.
+1. Premi `Ctrl+S` e salva prima il progetto. Il primo salvataggio di un nuovo progetto apre la finestra Salva come, come in FL Studio: un nome, una posizione, `Crea nuova cartella del progetto` e `Copia i campioni usati nella cartella del progetto`. `Salta` apre invece la finestra di dialogo dei file.
 2. Scegli `File › Esporta › File Wave...`. Per altri formati lo stesso menu ha `File MP3...`, `File OGG...` e `File FLAC...`.
 3. Imposta `Estensione` su `Brano (Playlist)`. Le altre scelte sono `Pattern corrente` e `Selezione della Playlist`.
 4. Lascia le altre opzioni come sono.

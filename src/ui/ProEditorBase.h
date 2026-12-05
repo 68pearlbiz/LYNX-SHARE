@@ -7,6 +7,7 @@
 // Only ProEditors.cpp includes it.
 
 #include <juce_dsp/juce_dsp.h>
+#include "ui/FlMods.h" // (issue #393: FL's Ctrl role, ⌘ on a Mac, as the texts say)
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <cmath>
@@ -475,7 +476,7 @@ protected:
                     dragCtl = c.param;
                     hDragStart = v (c.param);
                     hDragAnchorX = e.position.x;
-                    hDragFine = e.mods.isCtrlDown();
+                    hDragFine = flmods::ctrl (e.mods);
                     valueDrag.begin (e, v (c.param));
                     return;
                 default: return;
@@ -492,7 +493,7 @@ protected:
             auto x = valueDrag.update (e, spec);
             if (pressed.type == K::fader && pressed.look == 1) // a horizontal slider follows the pointer left / right
             {
-                const auto fine = e.mods.isCtrlDown();
+                const auto fine = flmods::ctrl (e.mods);
                 if (fine != hDragFine) // (Ctrl pressed or released mid-drag: carries on from here, no jump)
                 {
                     hDragStart = v (dragCtl);
@@ -649,7 +650,7 @@ protected:
         g.fillRect (area);
         g.setColour (colour::textSecondary);
         g.setFont (font (type::small));
-        g.drawFittedText (helpText (fx), area.reduced (10.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
+        g.drawFittedText (helpText (fx), area.reduced (10.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     }
 
     void paintHeader (juce::Graphics& g, const EffectSlot& fx)
@@ -916,7 +917,7 @@ protected:
                         }
                         g.setColour (i == sel && on ? juce::Colours::white : juce::Colours::white.withAlpha (hot ? 0.95f : 0.75f));
                         g.setFont (font (juce::jmax (7.0f, juce::jmin (c.r.getHeight() * 0.58f, 8.5f)), true));
-                        g.drawFittedText (caps (tr (c.options[i])), cell.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                        g.drawFittedText (caps (tr (c.options[i])), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     }
                     break;
                 }

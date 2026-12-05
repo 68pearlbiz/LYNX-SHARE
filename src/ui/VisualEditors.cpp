@@ -14,6 +14,7 @@
 #include "core/Effects.h"
 #include "core/Patcher.h"
 #include "engine/Exporter.h"
+#include "platform/CrashGuard.h"
 #include "platform/Paths.h"
 #include "ui/ColourPicker.h"
 #include "ui/FileChoosers.h"
@@ -1902,13 +1903,21 @@ public:
         process = pi.hProcess;
         return true;
 #else
+        // issue #359 (round 190th): close-on-exec, so that no other program started meanwhile (a plugin's helper) holds the
+        // encoder's input open (it would never see its end); dup2 below clears it on the encoder's own 0 / 1 / 2
         int fds[2];
         if (pipe (fds) != 0)
             return false;
-        const auto logFd = ::open (log.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        for (const auto h : fds)
+            ::fcntl (h, F_SETFD, FD_CLOEXEC);
+        const auto logFd = ::open (log.getFullPathName().toRawUTF8(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
         std::vector<std::string> argv { exe.getFullPathName().toStdString() };
         for (const auto& a : args)
             argv.push_back (a.toStdString());
+        std::vector<char*> raw; // (made before fork: the child may only call async-signal-safe functions)
+        for (auto& s : argv)
+            raw.push_back (s.data());
+        raw.push_back (nullptr);
         child = fork();
         if (child == 0)
         {
@@ -1918,11 +1927,6 @@ public:
                 dup2 (logFd, 1);
                 dup2 (logFd, 2);
             }
-            ::close (fds[1]);
-            std::vector<char*> raw;
-            for (auto& s : argv)
-                raw.push_back (s.data());
-            raw.push_back (nullptr);
             execv (raw[0], raw.data());
             _exit (127);
         }
@@ -1934,7 +1938,7 @@ public:
             ::close (fds[1]);
             return false;
         }
-        signal (SIGPIPE, SIG_IGN);
+        crashguard::quietBrokenPipes(); // (an encoder that quits must not end LYNX; caught, not ignored: issue #359)
         fd = fds[1];
         return true;
 #endif
@@ -2012,46 +2016,6 @@ private:
 #endif
 };
 } // namespace
-
-juce::File findFfmpeg()
-{
-    const auto remembered = platform::settingsFile ("ffmpeg-location.txt");
-    if (remembered.existsAsFile())
-    {
-        const juce::File f (remembered.loadFileAsString().trim());
-        if (f.existsAsFile())
-            return f;
-    }
-#if JUCE_WINDOWS
-    const juce::String name = "ffmpeg.exe";
-    const auto sep = ';';
-#else
-    const juce::String name = "ffmpeg";
-    const auto sep = ':';
-#endif
-    juce::StringArray dirs;
-    dirs.addTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), juce::String::charToString (sep), "\"");
-#if JUCE_WINDOWS
-    const auto local = juce::SystemStats::getEnvironmentVariable ("LOCALAPPDATA", {});
-    const auto user = juce::SystemStats::getEnvironmentVariable ("USERPROFILE", {});
-    const auto programs = juce::SystemStats::getEnvironmentVariable ("ProgramFiles", "C:\\Program Files");
-    dirs.addArray ({ local + "\\Microsoft\\WinGet\\Links", "C:\\ProgramData\\chocolatey\\bin", user + "\\scoop\\shims", "C:\\ffmpeg\\bin",
-                     programs + "\\ffmpeg\\bin", juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getFullPathName() });
-#else
-    dirs.addArray ({ "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/snap/bin",
-                     juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getFullPathName() });
-#endif
-    for (const auto& d : dirs)
-        if (d.isNotEmpty() && juce::File::isAbsolutePath (d))
-            if (const auto f = juce::File (d).getChildFile (name); f.existsAsFile())
-                return f;
-    return {};
-}
-
-void setFfmpegLocation (const juce::File& exe)
-{
-    safewrite::replaceWithText (platform::settingsFile ("ffmpeg-location.txt"), exe.getFullPathName());
-}
 
 namespace
 {

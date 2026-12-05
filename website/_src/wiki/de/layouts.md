@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![Der Clip-Start-Arbeitsablauf: links ein Raster aus Clips und Szenen, rechts die Auswahl und die Playlist](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Das Slot-Menü hat außerdem zwei Optionen für das ganze Raster: `Spuren beim S
 
 `Ansicht › Layout-Stil › Einfacher Arbeitsablauf` ist ein Fenster mit den Spuren und der Zeitleiste, im Stil von BandLab und FL Studio Mobile, und eignet sich für einen ersten Song. `Ansicht › Spur-Dock` zeigt unter der Zeitleiste ein Dock für die gewählte Spur, mit den Tabs `Effekte`, `Instrument`, `Tastatur` und `Editor`. In diesem Arbeitsablauf hat das Menü `Hilfe` die Einträge `Tour zum ersten Song` und `Willkommensbildschirm...`, die einen ersten Song in sieben Schritten, einen Demo-Song oder ein leeres Projekt anbieten. Siehe [Einfaches Layout](/wiki/simple-layout/).
 
-`Text und Notizen` und `Referenzabgleich...` im Menü `Ansicht` sowie `Klare Stimme` im Menü eines Mixer-Inserts gibt es in jedem Layout. Im Einfachen Arbeitsablauf ist `Klare Stimme` auch im Menü einer Spur zu finden.
+`Text`, `Notizen` und `Referenzabgleich...` im Menü `Ansicht` sowie `Klare Stimme` im Menü eines Mixer-Inserts gibt es in jedem Layout. Im Einfachen Arbeitsablauf ist `Klare Stimme` auch im Menü einer Spur zu finden.
 
 ## Zurückwechseln
 
@@ -78,6 +78,7 @@ Wähle `Ansicht › Layout-Stil › Pattern-Arbeitsablauf (Standard)`. Das Fenst
 - Follow Actions gibt es für Clips, nicht für Szenen.
 - Automationsspuren, die du im Clip-Start-Arbeitsablauf von Hand eingeschaltet hast, bleiben beim Zurückwechseln nicht erhalten.
 - Ist der Pattern-Arbeitsablauf gewählt, wird vom Raster nichts geladen.
+- Im Clip-Start-Arbeitsablauf spielt der Song über seinen letzten Clip hinaus weiter, wie das Arrangement von Ableton Live, damit gestartete Clips weiterlaufen. Ist der Loop-Bereich an, wiederholt er sich. Der Pattern- und der Einfache Arbeitsablauf springen am Songende an den Anfang zurück, wie FL Studio.
 
 ## Siehe auch
 

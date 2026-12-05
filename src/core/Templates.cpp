@@ -5,6 +5,7 @@
 #include "core/SynthPresets.h"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <optional>
 #include <system_error>
@@ -152,7 +153,17 @@ std::string legalProjectName (const std::string& name)
     out.erase (0, first);
     while (! out.empty() && (out.back() == ' ' || out.back() == '.'))
         out.pop_back();
-    return out.empty() ? "Untitled" : out;
+    if (out.empty())
+        return "Untitled";
+    // round 190ue (PR #373): the names Windows keeps for its devices ("CON", "nul.backup", "COM1"...) can't be a file or a
+    // folder there, also with an extension; they get a '_' so a project saved on Linux or macOS opens on Windows too
+    auto stem = out.substr (0, out.find ('.'));
+    for (auto& c : stem)
+        c = (char) std::toupper ((unsigned char) c);
+    const auto numbered = stem.size() == 4 && (stem.compare (0, 3, "COM") == 0 || stem.compare (0, 3, "LPT") == 0) && stem[3] >= '1' && stem[3] <= '9';
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || numbered)
+        out.insert (stem.size(), "_");
+    return out;
 }
 
 std::string newProjectPath (const NewProjectSetup& setup, const char* extension)
@@ -164,6 +175,31 @@ std::string newProjectPath (const NewProjectSetup& setup, const char* extension)
         folder.pop_back();
     const auto name = legalProjectName (setup.name);
     return folder + "/" + (setup.ownFolder ? name + "/" : std::string()) + name + extension;
+}
+
+std::string projectFolderSavePath (const std::string& chosenFile, const char* extension)
+{
+    const auto slash = chosenFile.find_last_of ("/\\");
+    auto dir = slash == std::string::npos ? std::string() : slash == 0 ? std::string ("/") : chosenFile.substr (0, slash);
+    auto name = slash == std::string::npos ? chosenFile : chosenFile.substr (slash + 1);
+    const std::string ext (extension);
+    const auto lower = [] (std::string t) {
+        for (auto& c : t)
+            c = (char) std::tolower ((unsigned char) c);
+        return t;
+    };
+    if (name.size() > ext.size() && lower (name.substr (name.size() - ext.size())) == lower (ext))
+        name.erase (name.size() - ext.size());
+    name = legalProjectName (name);
+    for (auto& c : dir)
+        if (c == '\\')
+            c = '/';
+    while (dir.size() > 1 && dir.back() == '/')
+        dir.pop_back();
+    const auto last = dir.find_last_of ('/');
+    const auto dirName = last == std::string::npos ? dir : dir.substr (last + 1);
+    const auto prefix = dir.empty() ? std::string() : dir == "/" ? dir : dir + "/";
+    return prefix + (dirName == name ? std::string() : name + "/") + name + ext;
 }
 
 std::string freeProjectName (const std::string& folder, const std::string& base, bool ownFolder, const char* extension)

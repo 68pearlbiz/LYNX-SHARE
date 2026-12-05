@@ -3,6 +3,7 @@
 #include "core/PlaylistOps.h"
 #include "core/TrackClips.h"
 #include "core/QuickRender.h"
+#include "core/FadeDefaults.h"
 
 #include <algorithm>
 #include <cmath>
@@ -325,7 +326,7 @@ bool merge (Song& song, int source, MergeMode mode, std::int64_t at)
                 m.tick += length;
     }
     else if (mode == MergeMode::replace)
-        clearRange (song.playlist, at, at + length);
+        clearRange (song.playlist.edit(), at, at + length);
 
     for (auto c : incoming)
     {
@@ -608,11 +609,14 @@ int followLinkedNames (Song& song, const LinkedNames& before)
         auto& t = song.playlistTracks[(std::size_t) p.track];
         if (t.mode != PlaylistTrackMode::audio || t.mixerTrack != p.mixer)
             continue; // (unlinked or relinked by the edit: the link itself set both)
-        auto& m = song.mixer[(std::size_t) p.mixer];
+        // (round 190sz: the insert is read through the const view and written only when it follows the track: this runs
+        // after every edit, and the mixer is shared with the undo history until it changes, core/CowVector.h)
+        const auto& seen = std::as_const (song.mixer)[(std::size_t) p.mixer];
         const auto trackChanged = t.name != p.trackName || t.colour != p.trackColour;
-        const auto insertChanged = m.name != p.insertName || m.colour != p.insertColour;
+        const auto insertChanged = seen.name != p.insertName || seen.colour != p.insertColour;
         if (trackChanged && ! insertChanged)
         {
+            auto& m = song.mixer[(std::size_t) p.mixer];
             // FUN_012e6010: the mixer track takes the track's colour and name (an unnamed track: FL's empty mixer name)
             m.colour = t.colour;
             m.name = t.name.empty() ? "Insert " + std::to_string (p.mixer) : t.name;
@@ -621,8 +625,8 @@ int followLinkedNames (Song& song, const LinkedNames& before)
         else if (insertChanged && ! trackChanged)
         {
             // FUN_012be6f0: the linked Playlist track takes the mixer track's name and colour
-            t.colour = m.colour;
-            t.name = hasOwnName (song, p.mixer) ? m.name : std::string();
+            t.colour = seen.colour;
+            t.name = hasOwnName (song, p.mixer) ? seen.name : std::string();
             ++changed;
         }
     }
@@ -999,6 +1003,7 @@ bool dropOnHeader (Song& song, int track, const std::string& path, const std::st
         clip.track = track;
         clip.start = 0;
         clip.length = std::max<std::int64_t> (1, lengthTicks);
+        fadedefaults::onImported (clip, song.bpm); // round 190tr (#349, off by default)
         song.playlist.push_back (clip);
         followAudioTracks (song, { (int) song.playlist.size() - 1 });
     };
@@ -1765,9 +1770,30 @@ Snapshot snapshot (const Song& song)
         {
             const auto& pt = song.playlistTracks[(std::size_t) t];
             const auto& mt = song.mixer[(std::size_t) m];
-            s.pairs.push_back ({ t, m, pt.name, pt.colour, mt.name, mt.colour });
+            s.pairs.push_back ({ t, m, pt.name, pt.colour, mt.name, mt.colour, pt.muted, mt.muted });
         }
     return s;
+}
+
+int followMutes (Song& song, const Snapshot& before)
+{
+    if (! song.linkTracksToMixer || ! before.on)
+        return 0;
+    int followed = 0;
+    for (const auto& p : before.pairs)
+    {
+        if (linkedInsertOf (song, p.track) != p.mixer || ! validInsert (song, p.mixer))
+            continue; // (unlinked or relinked by the edit)
+        // (read through the const views: this runs after every edit and the vectors are shared with the undo history)
+        const auto insertMuted = std::as_const (song.mixer)[(std::size_t) p.mixer].muted;
+        const auto trackMuted = std::as_const (song.playlistTracks)[(std::size_t) p.track].muted;
+        if (insertMuted != p.insertMuted && trackMuted == p.trackMuted && trackMuted != insertMuted)
+        {
+            song.playlistTracks[(std::size_t) p.track].muted = insertMuted;
+            ++followed;
+        }
+    }
+    return followed;
 }
 
 int followNewContent (Song& song, const Snapshot& before)

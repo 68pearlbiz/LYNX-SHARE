@@ -36,6 +36,7 @@
 //                   and the position wraps, as the app's callback does it (core/RenderAhead.h planSubBlock)
 //   --correlation   the meters also sum each insert's L·R, L² and R², as while the Mixer's correlation bars show (round
 //                   190ro: their audio-thread cost, an A/B with and without)
+//   --latency356on  (round 190te) the LYNX extra "Tempo-synced effects follow the latency before them" on (issue #356)
 //   --paced         the blocks come at real time, as a device's callbacks: reports the callbacks that ran past their
 //                   block's duration (dropouts), the worst callback, and the process CPU (every thread)
 
@@ -70,6 +71,7 @@
 
 #include "WavReader.h"
 #include "core/DemoSongs.h"
+#include "core/LatencyTransport.h"
 #include "core/Effects.h"
 #include "core/AlsImport.h"
 #include "core/FlpImport.h"
@@ -324,6 +326,8 @@ int main (int argc, char** argv)
             deactivateSpecs.push_back (next());
         else if (a == "--correlation") // round 190ro: the Mixer's correlation bars' sums (core/Meters.h correlationWanted)
             correlation = true;
+        else if (a == "--latency356on") // round 190te (issue #356): the LYNX extra "Tempo-synced effects follow the latency before them"
+            latencytransport::patternOn = true;
     }
 
     constexpr int sampleRate = 44100;
@@ -774,13 +778,20 @@ int main (int argc, char** argv)
         InstructionCounter editCounter;
         auto previous = RackState::build (song, nullptr, sampleRate, provider);
         const auto trace = std::getenv ("PERFBENCH_TRACE_EDIT") != nullptr; // (the phases of the last edit snapshot)
+        // (round 190sz: as AudioEngine::publishSong builds it since then, from a copy of the song that shares its
+        // copy-on-write lists and states, core/CowVector.h; PERFBENCH_EDIT_DEEP=1: from a deep copy, as before)
+        static const bool deepEdit = std::getenv ("PERFBENCH_EDIT_DEEP") != nullptr;
         for (int k = 0; k < 12; ++k)
         {
             if (trace)
                 loadtrace::begin ("edit");
             editCounter.start();
             const auto t0 = std::chrono::steady_clock::now();
-            auto next = RackState::build (song, previous.get(), sampleRate, provider);
+            auto next = deepEdit ? RackState::build (song, previous.get(), sampleRate, provider)
+                                 : RackState::build ([&song] {
+                                       const ShareCopies share;
+                                       return Song (song);
+                                   }(), previous.get(), sampleRate, provider);
             editMs.push_back (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count());
             editCounter.pause();
             editInstr.push_back ((double) editCounter.read());

@@ -391,7 +391,8 @@ juce::String actionHint (gesture::Action action, bool playlist)
                    + "  " + tr ("[Alt] no snap");
         case A::slipContent: return tr ("[LMB] drag slides the clip's content inside it (the clip stays)");
         case A::toggleSelect: return tr ("[Ctrl][LMB] adds to / removes from the selection");
-        case A::boxSelect: return tr ("[LMB] drag draws a selection box  [Shift] adds");
+        // (round 190ut: FL's Playlist Shift box adds clips or takes them out, as the Piano roll's, round 190up)
+        case A::boxSelect: return playlist ? tr ("[LMB] drag draws a selection box  [Shift] adds or takes out") : tr ("[LMB] drag draws a selection box  [Shift] adds");
         case A::erase: return tr ("[LMB] click or drag deletes");
         case A::toggleMute: return tr ("[LMB] click or drag mutes / unmutes");
         case A::slice: return tr ("[LMB] drag a line to cut across, a click cuts here") + "  " + tr ("[Alt] no snap");
@@ -726,7 +727,7 @@ void GlobalGridBox::changeListenerCallback (juce::ChangeBroadcaster*)
 OverviewBar::OverviewBar()
 {
     setOpaque (true);
-    ui::setHint (*this, tr ("Overview: [LMB] drag the window to scroll, drag its edges to zoom, click elsewhere to jump there  "
+    ui::setHint (*this, tr ("Overview: [LMB] drag the window to scroll, drag its edges to zoom, drag elsewhere to jump there  "
                             "[2xLMB] show everything"));
 }
 
@@ -861,13 +862,9 @@ void OverviewBar::mouseDown (const juce::MouseEvent& e)
     grab = grabAt (e.x);
     grabFrom = { start, length };
     dragging = true;
-
-    if (grab == gesture::OverviewGrab::none) // jump: centre the window on the click, then drag it
-    {
-        grabFrom = gesture::overviewCentredOn (e.x / juce::jmax (1.0, (double) getWidth()) * total, grabFrom, total);
-        if (onChange)
-            onChange (grabFrom.start, grabFrom.length);
-    }
+    // round 190uo (issue #383): outside the window the press waits to become a drag (a click meant for the ruler just
+    // under the strip moved the whole view); FL 2026 does not jump on a click either
+    jumpPending = grab == gesture::OverviewGrab::none;
 
     repaint();
 }
@@ -876,6 +873,14 @@ void OverviewBar::mouseDrag (const juce::MouseEvent& e)
 {
     if (! dragging)
         return;
+
+    if (jumpPending) // jump: once a drag, centre the window on the press, then drag it
+    {
+        if (! gesture::overviewPressBecomesDrag (e.getDistanceFromDragStartX(), e.getDistanceFromDragStartY()))
+            return;
+        jumpPending = false;
+        grabFrom = gesture::overviewCentredOn (e.getMouseDownX() / juce::jmax (1.0, (double) getWidth()) * total, grabFrom, total);
+    }
 
     const auto w = gesture::overviewDrag (grab, grabFrom, e.getDistanceFromDragStartX(), getWidth(), total, minLength);
 
@@ -886,6 +891,7 @@ void OverviewBar::mouseDrag (const juce::MouseEvent& e)
 void OverviewBar::mouseUp (const juce::MouseEvent& e)
 {
     dragging = false;
+    jumpPending = false;
     grab = gesture::OverviewGrab::none;
     updateCursor (grabAt (e.x));
     repaint();
@@ -1193,8 +1199,9 @@ private:
             return;
         }
 
-        // only what was changed is written, so notes with different values keep theirs
-        engine.editSong ([&] (Song& s) {
+        // only what was changed is written, so notes with different values keep theirs; FL: "piano roll note
+        // properties edit" (round 190td, capture B5)
+        engine.editSong (undonames::Action::noteProperties, [&] (Song& s) {
             if (patternIndex >= (int) s.patterns.size())
                 return;
 

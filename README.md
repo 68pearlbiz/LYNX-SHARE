@@ -8,7 +8,7 @@
 Free and open source, for Windows, macOS and Linux. Opens your FL Studio, Ableton Live and FL Studio Mobile projects.</p>
 
 <p align="center">
-  <a href="https://github.com/Ka1-S/LYNX-SHARE/releases"><img src="https://img.shields.io/badge/Download-0.1.32%20alpha-d9534f?style=for-the-badge" alt="Download LYNX SHARE"></a>
+  <a href="https://github.com/Ka1-S/LYNX-SHARE/releases"><img src="https://img.shields.io/badge/Download-0.1.33%20alpha-d9534f?style=for-the-badge" alt="Download LYNX SHARE"></a>
   <a href="https://apps.microsoft.com/detail/9NQRFBFDCX6N"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="28" alt="Get it from Microsoft"></a>
   <a href="https://discord.gg/XHKkbtbkY"><img src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the LYNX SHARE Discord"></a>
   <br>
@@ -59,8 +59,9 @@ between them at any time in *View › Layout style*; the project stays the same,
    (`.flm`) open in it.
 
 It opens FL Studio (`.flp`), Ableton Live (`.als`), FL Studio Mobile (`.flm`), DAWproject (`.dawproject`), GarageBand
-(`.band`) and BandLab (`.blx`) projects, zipped FL Studio projects and tracker modules (`.mod`, `.xm`, `.s3m`, `.it`),
-and exports `.flp`, `.als`, `.dawproject` and `.flm` back, so your work is not locked in. It runs on Windows, macOS and
+(`.band`) and BandLab (`.blx`) projects, zipped FL Studio projects, tracker modules (`.mod`, `.xm`, `.s3m`, `.it`), MIDI
+files and video files, plays DirectWave, SoundFont, GigaStudio and unprotected Kontakt instruments, and exports `.flp`,
+`.als`, `.dawproject`, `.flm` and MIDI back, so your work is not locked in. It runs on Windows, macOS and
 Linux (x86_64 and arm64), works fully offline, is written from scratch in C++20 with JUCE 8, is licensed under the
 AGPL-3.0, and is still an **alpha**.
 
@@ -77,10 +78,10 @@ AGPL-3.0, and is still an **alpha**.
 | | |
 |---|---|
 | 🎹 **The FL Studio workflow** | Channel Rack, Piano Roll, Playlist with several arrangements, and a Mixer with up to 500 inserts, sends and sidechain. The default layout, never watered down. |
-| 📂 **Your projects come with you** | Opens `.flp` (also zipped), `.als` (Live 11 and 12), `.flm`, `.dawproject`, GarageBand `.band`, BandLab `.blx` and tracker modules (`.mod`, `.xm`, `.s3m`, `.it`); exports `.flp`, `.als`, `.dawproject` and `.flm`. FL Studio's native plugins play on LYNX SHARE's own engines, so a project that uses them plays without FL Studio installed. |
+| 📂 **Your projects come with you** | Opens `.flp` (also zipped), `.als` (Live 11 and 12), `.flm`, `.dawproject`, GarageBand `.band`, BandLab `.blx`, tracker modules (`.mod`, `.xm`, `.s3m`, `.it`) and MIDI; exports `.flp`, `.als`, `.dawproject`, `.flm` and MIDI. DirectWave (`.dwp`), SoundFont (`.sf2`, `.sf3`), GigaStudio (`.gig`) and unprotected Kontakt (`.nki`) instruments open as DirectWave channels, and a video file goes on the Playlist. FL Studio's native plugins play on LYNX SHARE's own engines, so a project that uses them plays without FL Studio installed. |
 | 🎛️ **Three layouts, one program** | The Pattern layout by default, a Clip-launch layout in the style of Ableton Live, and a Simple layout that mixes BandLab's one-window style with FL Studio Mobile's. The first start asks where you are coming from and picks one; switch any time in *View › Layout style*. |
 | 🤝 **Make music together** | Send a project to a friend as one file, or work on it live with up to three other people, end-to-end encrypted. |
-| ⚡ **Lightweight** | A lock-free engine that spreads channels and mixer tracks across CPU cores, skips idle channels, renders ahead what you are not playing live and streams long audio from disk. Measured on one Windows PC, while FL's *Thief* demo plays LYNX SHARE 0.1.32 uses 33.9 % of one CPU core and 562 MB of memory (FL Studio 2026: 82.8 % and 899 MB), and opens it in 4.7 s (FL Studio: 6.8 s); [more numbers below](#performance). |
+| ⚡ **Lightweight** | A lock-free engine that spreads channels and mixer tracks across CPU cores, skips idle channels, renders ahead what you are not playing live and streams long audio from disk. Measured on one Windows PC, while FL's *Thief* demo plays LYNX SHARE 0.1.33 uses 28.7 % of one CPU core and 561 MB of memory (FL Studio 2026: 99.7 % and 908 MB), and opens it in 4.5 s (FL Studio: 8.2 s); [more numbers below](#performance). |
 | 🔒 **Free, private, clean-room** | No price, no account, no subscription, no telemetry, and nothing goes online before you say so. Everything is written from scratch: no Image-Line or Ableton code is in it. |
 
 ## Features
@@ -223,8 +224,8 @@ insert and edit every clip routed there.
 <td width="50%" valign="top">
 <img src="docs/img/chord-helper.png" alt="The Chord helper next to the Piano Roll: related keys and borrowed chords">
 
-**Chord helper.** *Tools › Chord helper* in the Piano Roll reads the selected chord and suggests related keys and
-borrowed chords, with how each one moves and feels; hear one on hover, click it to insert it, and pin your favorites.
+**Chord helper.** *Tools › Chord helper* in the Piano Roll reads the selected chord, with the chords before it and the
+Piano Roll's scale as hints, and suggests related keys and borrowed chords, with how each one moves and feels; hear one on hover, click it to insert it, and pin your favorites.
 
 </td>
 <td width="50%" valign="top">
@@ -342,11 +343,14 @@ compensation.
 ### Import and export
 
 - **Open:** `.lynx`, `.flp` (also FL's zipped loop packages), `.als`, `.flm`, `.dawproject`, GarageBand `.band`,
-  BandLab `.blx`, tracker modules and MIDI files, plus DirectWave, GigaStudio and Kontakt `.ncw` instruments and
-  samples. Details in [Opens your projects](#opens-your-projects).
+  BandLab `.blx`, tracker modules and MIDI files, plus DirectWave (`.dwp`, `.dwb`), GigaStudio (`.gig`) and Kontakt
+  (`.nki`, `.ncw`) instruments and samples, and SoundFont (`.sf2`, `.sf3`) presets as DirectWave programs; video files on the Playlist. Details in [Opens your projects](#opens-your-projects).
+- **Samples and audio clips:** WAV, AIFF, FLAC, OGG, MP3, WavPack (`.wv`), Kontakt `.ncw` and M4A / AAC (`.m4a`, `.aac`:
+  the system's decoder on Windows and macOS, ffmpeg on Linux when it is installed).
 - **Export audio:** WAV (16/24/32-bit float), MP3, FLAC, OGG, AIFF (16/24-bit) and M4A (AAC, with the system's encoder
   on Windows and macOS): the song, one pattern, one file per marker or section, or stems (all mixer stems from one
-  render).
+  render), or one multichannel file with a channel per audio device output (the export window's *Channels* box:
+  *Hardware outputs, one channel each*). A video with the mix is written beside the audio on request.
 - **Export projects:** FL Studio (`.flp`, or a zipped loop package with every sample), Ableton Live 11 / 12 (`.als`),
   DAWproject (`.dawproject`), FL Studio Mobile (`.flm`, a copy) and MIDI.
 - **Bring in parts of another project:** *File › Import › Tracks from another project...* takes the tracks you tick
@@ -384,29 +388,31 @@ for guests who don't have the host's plugins. The host can let a guest only list
 - *Safe overloads* (on by default, as in FL Studio) keeps the interface responsive when the CPU runs out; deactivating
   the tracks and channels you are not using frees their CPU and memory.
 - Every release is measured against FL Studio and Ableton Live on the same PC, and the automated tests check the
-  engine's and the interface's cost on every change. The 0.1.32 numbers:
+  engine's and the interface's cost on every change. The 0.1.33 numbers:
 
-| Project (measured on one PC) | | LYNX SHARE 0.1.32 | FL Studio 2026 | Ableton Live 12 |
+| Project (measured on one PC) | | LYNX SHARE 0.1.33 | FL Studio 2026 | Ableton Live 12 |
 |---|---|---|---|---|
 | Empty project | window shown after the start | **0.9 s** | 1.5 s | |
-| | memory | **144 MB** | 308 MB | |
-| FL's demo *Thief* | opening | **4.7 s** | 6.8 s | |
-| | CPU playing / stopped | **33.9 % / 3.8 %** | 82.8 % / 18.1 % | |
-| | memory | **562 MB** | 899 MB | |
-| FL's demo *Exoplanet* | CPU playing / stopped | **46.8 % / 13.5 %** | 80.7 % / 41.5 % | |
-| | memory | **382 MB** | 906 MB | |
-| Live's demo *Patience* (Live's audio device) | opening | **3.2 s** | | about 15 s |
-| | CPU playing / stopped | **69.0 % / 28.6 %** | | 125.6 % / 44.1 % |
-| | memory | **436 MB** | | 1,762 MB |
-| 8 x Surge XT (VST3), the same .flp | CPU playing / stopped | **34.3 % / 5.9 %** | 76.5 % / 42.5 % | |
-| | memory | 382 MB | **355 MB** | |
+| | memory | **143 MB** | 313 MB | |
+| FL's demo *Thief* | opening | **4.5 s** | 8.2 s | |
+| | CPU playing / stopped | **28.7 % / 4.2 %** | 99.7 % / 18.0 % | |
+| | memory | **561 MB** | 908 MB | |
+| FL's demo *Exoplanet* | CPU playing / stopped | **35.9 % / 5.0 %** | 80.7 % / 41.5 % ¹ | |
+| | memory | **377 MB** | 914 MB | |
+| Live's demo *Patience* (Live's audio device) | opening | **3.4 s** or less | | 11-21 s |
+| | CPU playing / stopped | **64.6 % / 14.4 %** | | 117.2 % / 47.1 % |
+| | memory | **419 MB** | | 1,782 MB |
+| 8 x Surge XT (VST3), the same .flp | CPU playing / stopped | **31.0 % / 8.0 %** | 75.2 % / 51.3 % | |
+| | memory | **358 MB** | 360 MB | |
+| Screen while playing (every project above) | frames per second | 143 | 144 | 60 (*Patience*) |
 
-Windows 11, Ryzen 5 3600; FL Studio 2026 (26.1.7) and LYNX SHARE on FL Studio ASIO, 44.1 kHz, 256 samples; Live 12.4
-(trial) on its own MME / DirectX device, and LYNX SHARE on the same device for *Patience*. CPU is the process's CPU in %
-of one core (100 % = one core), memory the private working set; medians of 2-6 runs, with nothing else running. With
-many instances of a hosted plugin LYNX SHARE is not lighter on memory yet (the Surge XT row). After a profile's first
-start, the first 15 s of an empty start use about 5 % of one core. Your results will differ; the method and the raw
-ranges are in the [0.1.32 release notes](https://github.com/Ka1-S/LYNX-SHARE/releases/tag/v0.1.32-alpha).
+Windows 11, Ryzen 5 3600, a 144 Hz display; FL Studio 2026 (26.1.7) and LYNX SHARE on FL Studio ASIO, 44.1 kHz, 256
+samples; Live 12.4 (trial) on its own MME / DirectX device, and LYNX SHARE on the same device for *Patience*. CPU is the
+process's CPU in % of one core (100 % = one core), memory the private working set; medians of 2-7 runs, with nothing else
+running. ¹ FL Studio's *Exoplanet* playback could not be confirmed in these runs, so its CPU is 0.1.32's
+measurement (the same FL Studio build). After a profile's first start, the first 15 s of an empty start use about 2-3 % of
+one core. Your results will differ; the method and the raw ranges are in the
+[0.1.33 release notes](https://github.com/Ka1-S/LYNX-SHARE/releases/tag/v0.1.33-alpha).
 
 ### Platforms
 
@@ -445,21 +451,23 @@ approximated or left out. The original file is never changed: saving writes a `.
 | **BandLab** `.blx` (BandLab project downloaded by Cakewalk / Sonar) | ✅ partial | — | Tracks, MIDI and audio regions with their loops, tempo, key, levels, pan, mute, volume and pan automation and the common effects, as Simple-layout tracks. |
 | **Tracker modules** `.mod` `.xm` `.s3m` `.it` (ProTracker, FastTracker 2, Scream Tracker 3, Impulse Tracker) | ✅ partial | — | Instruments as Sampler channels with their samples, patterns, the order list as the Playlist, speed and tempo, note volume, pan, delay and cut. Volume and pan changes become the channel's events (MOD and XM), and slides, vibrato, arpeggios and pitch envelopes become the notes' pitch curves; what is left out is counted in the report. The built-in Tracker (*View › Tracker*) edits the notes the tracker way. |
 | **MIDI** `.mid` | ✅ | ✅ | Notes, into or out of the Piano Roll or the whole song. |
-| **LYNX SHARE** `.lynx` | ✅ | ✅ | The native format (JSON), with autosave. *File › Save a copy for an older LYNX...* writes a copy that 0.1.31, 0.1.30, 0.1.28 or 0.1.27 can open, and lists what that release loses. |
+| **LYNX SHARE** `.lynx` | ✅ | ✅ | The native format (JSON), with autosave. *File › Save a copy for an older LYNX...* writes a copy that 0.1.32, 0.1.31, 0.1.30, 0.1.28 or 0.1.27 can open, and lists what that release loses. |
 
 **Coming from Bitwig Studio?** LYNX SHARE does not open Bitwig's own `.bwproject` files: export a DAWproject from
 Bitwig and open that, and send your song back with *File › Export › DAWproject (.dawproject)...*.
 
 Instruments and samples of other samplers open too: DirectWave programs and banks (`.dwp`, `.dwb`), GigaStudio `.gig`
-instruments (as DirectWave channels) and Kontakt's `.ncw` samples. Kontakt `.nki` instruments need Kontakt itself as a
-plugin; protected libraries are never decrypted.
+instruments and unprotected Kontakt `.nki` instruments (as DirectWave channels), Kontakt's `.ncw` samples, and SoundFont
+presets as DirectWave programs on request. In the Browser, *Open in DirectWave* and *Send to the selected DirectWave*
+work on `.sf2` and `.sf3` presets, and *Open in a new channel* / *Send to the selected channel* on `.dwp`, `.dwb`, `.gig`
+and `.nki` files. Protected Kontakt libraries need Kontakt itself as a plugin; they are never decrypted.
 
 <details>
 <summary><strong>FL Studio (<code>.flp</code>): what comes in and what goes back</strong></summary>
 
 - **Structure:** channels, samples (including the Ogg Vorbis and WavPack files shipped with FL), patterns, slide and porta notes, every arrangement, markers, time-signature changes, automation and controller links.
 - **Mixer:** routing, levels, sidechains, track EQ and native effects with their saved settings.
-- **FL Studio's native plugins** play on LYNX SHARE's own engines, written from scratch and checked against the originals; most are exact or near-exact (see [Built-in plugins](#built-in-instruments-and-effects)). Wave data and factory sounds some of them need are read from *your* FL Studio installation, never shipped with LYNX SHARE.
+- **FL Studio's native plugins** play on LYNX SHARE's own engines, written from scratch and checked against the originals; most are exact or near-exact (see [Built-in plugins](#built-in-instruments-and-effects)). Some of them use wave data and factory sounds from *your* FL Studio installation when there is one (never shipped with LYNX SHARE); without FL Studio they play LYNX SHARE's own data sets, and FL Keys plays its own "Rhodes", "Grand Piano" and "Roto Organ". FL's factory presets, FL Keys' "mda Piano", the rack compressor types of Harmless and Harmor and Soundgoodizer's presets A to D still need the installation ([details](docs/FL_INTEGRATION.md)). *Settings › Files › FL Studio folder* points LYNX SHARE at an installation it does not find itself.
 - **Third-party plugins** inside the Fruity Wrapper are swapped for the same installed plugin, preset included.
 - **Not opened:** FLEX packs are encrypted and are never opened; such a channel gets a built-in synth patch instead.
 - **Export:** *File › Export › FL Studio project...* writes an FL Studio 2026 `.flp` (or a zip with the samples). What FL Studio has itself goes over as FL's own data; LYNX-only instruments and effects are rendered to audio first or replaced by the nearest FL plugin, and the report says which.
@@ -596,7 +604,7 @@ LYNX SHARE ships **native** plugins inspired by the third-party plugins producer
 ## Download
 
 Get the latest build from the [releases page](https://github.com/Ka1-S/LYNX-SHARE/releases) or the
-[download page](https://lynx-share.com/download/) (`<v>` is the version, e.g. `0.1.32-alpha`):
+[download page](https://lynx-share.com/download/) (`<v>` is the version, e.g. `0.1.33-alpha`):
 
 | System | File | Notes |
 |---|---|---|
@@ -634,7 +642,8 @@ chmod +x LYNX-*.AppImage
 Some distributions need libfuse2 for AppImages (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on 24.04, `fuse2` on Arch,
 `fuse-libs` on Fedora). Otherwise extract the `.tar.gz` and run `./install.sh`, which installs LYNX SHARE for your user
 with a menu entry and the `.lynx` file type (`./install.sh --uninstall` removes it). The AppImage can update itself in
-place with [Gear Lever](https://github.com/mijorus/gearlever) or AppImageUpdate.
+place with [Gear Lever](https://github.com/mijorus/gearlever) or AppImageUpdate. A Flatpak can be built from the
+`.tar.gz` with the manifest in `resources/linux` (not on Flathub yet; see [docs/LINUX.md](docs/LINUX.md#flatpak)).
 
 </details>
 
@@ -762,6 +771,12 @@ sudo apt install build-essential cmake ninja-build pkg-config libasound2-dev lib
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+Optional switches for a quicker build from source (a package, a local try-out): `-DLYNX_BUILD_TESTS=OFF` leaves out the
+test executables (`lynx_tests` and the other `lynx_*_tests`, and their ctest entries), `-DLYNX_BUILD_TOOLS=OFF` leaves out
+the developer tools (`flpdump`, `renderwav`, `modrender`, `perfbench`, `nativebench`, `recbench`, `physmodrender`), and
+`-DLYNX_LTO=OFF` links the app without link-time optimisation (the longest single link, at the price of a somewhat slower
+LYNX). All three only change what is built: the app is the same program. `LYNX_BUILD_TESTS` and `LYNX_BUILD_TOOLS` are ON
+by default, so a plain configure builds everything as before.
 
 The same commands build for Linux arm64 on an arm64 machine (Raspberry Pi 5, an arm64 server); cross compiling from
 x86_64 and running the core tests under qemu-user is described in [`docs/PLATFORMS.md`](docs/PLATFORMS.md#linux-arm64).

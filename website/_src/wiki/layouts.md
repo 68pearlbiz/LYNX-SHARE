@@ -66,7 +66,7 @@ When you open a Live set, its Session clips and scenes go into the clip grid, wi
 
 `View › Layout style › Simple layout` is one window with the tracks and the timeline, in the style of BandLab and FL Studio Mobile, and it suits a first song. `View › Track dock` shows a dock under the timeline for the selected track, with the `Effects`, `Instrument`, `Keyboard` and `Editor` tabs. In this workflow, the `Help` menu has `First-song tour` and `Welcome screen...`, which offers a seven-step first song, a demo song or an empty project. See [Simple layout](/wiki/simple-layout/).
 
-`Lyrics and notes` and `Reference match...` in the `View` menu, and `Clean voice` in a Mixer insert's menu, are there in every layout. In the Simple layout, `Clean voice` is in a track's menu too.
+`Lyrics`, `Notes` and `Reference match...` in the `View` menu, and `Clean voice` in a Mixer insert's menu, are there in every layout. In the Simple layout, `Clean voice` is in a track's menu too.
 
 ## Switch back
 
@@ -80,6 +80,7 @@ Choose `View › Layout style › Pattern layout (default)`. The window layout y
 - Follow actions exist for clips, not for scenes.
 - Automation lanes switched by hand while in the Clip-launch layout are not kept when you go back.
 - With the Pattern layout selected, nothing of the grid is loaded.
+- In the Clip-launch layout the song plays on past its last clip, as Ableton Live's Arrangement does, so launched clips keep playing. With the loop region on, it loops. The Pattern and Simple layouts go back to the start at the song's end, as FL Studio does.
 
 ## Related
 

@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![Układ z uruchamianiem klipów: siatka klipów i scen po lewej, wybór pluginu i Playlist po prawej](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Gdy otwierasz set Live, jego klipy i sceny Session trafiają do siatki klipów r
 
 `Widok › Styl układu › Prosty układ` to jedno okno ze ścieżkami i osią czasu, w stylu BandLab i FL Studio Mobile, które dobrze nadaje się na pierwszy utwór. `Widok › Panel ścieżki` pokazuje pod osią czasu dok wybranej ścieżki, z kartami `Efekty`, `Instrument`, `Klawiatura` i `Edytor`. W tym układzie menu `Pomoc` ma `Samouczek pierwszej piosenki` i `Ekran powitalny...`, które oferuje siedmiokrokowy pierwszy utwór, utwór demo albo pusty projekt. Zobacz [Prosty układ](/wiki/simple-layout/).
 
-`Tekst i notatki` i `Dopasowanie do referencji...` w menu `Widok` oraz `Czysty wokal` w menu insertu Mixera są dostępne w każdym układzie. W prostym układzie `Czysty wokal` jest też w menu ścieżki.
+`Tekst piosenki`, `Notatki` i `Dopasowanie do referencji...` w menu `Widok` oraz `Czysty wokal` w menu insertu Mixera są dostępne w każdym układzie. W prostym układzie `Czysty wokal` jest też w menu ścieżki.
 
 ## Wróć
 
@@ -78,6 +78,7 @@ Wybierz `Widok › Styl układu › Układ Pattern (domyślnie)`. Układ okien, 
 - Akcje następcze istnieją dla klipów, nie dla scen.
 - Ścieżki automatyzacji włączone ręcznie podczas układu z uruchamianiem klipów nie są zachowywane po powrocie.
 - Przy wybranej pracy na wzorcach nic z siatki nie jest wczytywane.
+- W układzie Clip-launch utwór gra dalej po swoim ostatnim klipie, tak jak Arrangement w Ableton Live, więc uruchomione klipy grają dalej. Przy włączonym obszarze pętli zapętla się. Układ Pattern i Prosty układ wracają na początek na końcu utworu, tak jak FL Studio.
 
 ## Powiązane
 

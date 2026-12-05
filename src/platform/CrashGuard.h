@@ -243,7 +243,17 @@ void startHangWatch (const std::string& folderUtf8, int stallMs = 2000) noexcept
 // - SIGTERM / SIGHUP (the session logging out, the terminal that started LYNX closed, `kill`) leave a session step
 //   ("ended by SIGTERM ...") before LYNX ends as it did before. Without them the report could only say "closed".
 // - round 190dt: the plugin-call guard of call() (see the top of this file), on top of the crash handler.
+// - issue #359 (round 190th): the child of every fork() starts with the default action for the signals LYNX (or JUCE's
+//   crash handler) catches and with the signal mask LYNX started with, and LYNX's handlers do nothing of LYNX's in a
+//   forked copy (a plugin's child process). SIGPIPE is caught (quietBrokenPipes) in every mode.
 void hardenSignals() noexcept;
+// Issue #359 (round 190th; Linux / macOS, nothing on Windows): SIGPIPE answered by a handler that does nothing, instead
+// of SIG_IGN. A write to a reader that went away fails with EPIPE either way, but an ignored signal stays ignored across
+// exec in every child process (a plugin's helper, xdg-open, ...), where a caught one goes back to its default action.
+// When SIGPIPE has its default action or is ignored (rollup 0.1.33 step 30: an inherited SIG_IGN would reach every
+// child); a handler LYNX was started with is left as it is. A forked child also gets SIGPIPE's default
+// action back when something set SIG_IGN later (resetHandlersInForkedChild).
+void quietBrokenPipes() noexcept;
 void heartbeat() noexcept;
 void stopHangWatch() noexcept;
 // Round 190rf (Linux / BSD; nothing elsewhere): the X server went away (the session ended, Xwayland crashed). Xlib calls

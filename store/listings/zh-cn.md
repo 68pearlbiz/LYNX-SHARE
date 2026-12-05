@@ -25,7 +25,7 @@ LYNX SHARE是一款免费开源的数字音频工作站，用来制作节拍和�
 • 轻量：无锁音频引擎将通道和混音轨分配到所有 CPU 核心，自动跳过空闲通道，长音频直接从硬盘流式读取。
 • 齐全：100 多款内置乐器和效果器——合成器（波表、FM，以及LYNX Model的敲击乐器物理模型）、鼓机、采样器、均衡器、压缩器、限幅器、混响、延迟、音高校正、可视化工具等等——外加可作用于任何旋钮的调制器（LFO、包络跟随器、步进音序器等）。
 • 你的插件：支持 VST3、CLAP 和 VST2 乐器与效果器，每个插件都可选择在独立的沙箱进程中运行，插件崩溃也不会拖垮整个工程。
-• 你的工程：打开FL Studio工程（.flp，也可是压缩包），包括模式、音符、混音器、自动化和采样；打开并保存Ableton Live 11/12套装（.als），包括Session片段；打开并保存DAWproject文件（.dawproject），可用于Bitwig、Studio One、Cubase等应用；可导出.flp回到FL Studio，也可为FL Studio Mobile保存.flm副本，并可导出MIDI文件；可导入FL Studio Mobile工程（.flm，部分支持）、GarageBand工程（.band，部分支持）、BandLab工程（.blx，部分支持）和MIDI文件。LYNX SHARE 不能打开Bitwig自己的.bwproject文件，请在Bitwig中导出DAWproject。
+• 你的工程：打开FL Studio工程（.flp，也可是压缩包），包括模式、音符、混音器、自动化和采样；打开并保存Ableton Live 11/12套装（.als），包括Session片段；打开并保存DAWproject文件（.dawproject），可用于Bitwig、Studio One、Cubase等应用；可导出.flp回到FL Studio，也可为FL Studio Mobile保存.flm副本，并可导出MIDI文件；可导入FL Studio Mobile工程（.flm，部分支持）、GarageBand工程（.band，部分支持）、BandLab工程（.blx，部分支持）和MIDI文件。DirectWave、SoundFont、GigaStudio（.gig）和未加保护的Kontakt（.nki）乐器会作为DirectWave通道打开，视频文件可以放到播放列表上，并与混音一起导出。LYNX SHARE 不能打开Bitwig自己的.bwproject文件，请在Bitwig中导出DAWproject。
 • Tracker 模块：.mod、.xm、.s3m 和 .it 文件连同采样、模式和速度一起打开，内置的跟踪器可以编辑音符。
 • 更快地编排：用于整段歌曲部分的段落轨、自带音符的轨道片段、可隐藏或停用轨道以节省 CPU、能找到每个操作的命令搜索，以及并排打开两个工程并可在其间复制粘贴。
 • 一起做音乐：把工程作为一个文件发出，或与最多三位朋友实时编辑，端到端加密。
@@ -43,9 +43,9 @@ LYNX SHARE 目前处于 Alpha 阶段：难免有不完善之处，如遇问题�
 
 ## What's new
 
-LYNX SHARE 0.1.32 是一次品质版本。在已满的磁盘上保存不再毁掉工程；导出的 .flp 在 FL Studio 中不再以 DC 形式播放（请重新导出用 0.1.31、0.1.31.1 或 0.1.31.2 制作的 .flp）；导出 .als 不再让 Live 崩溃；与速度同步的 CLAP 插件现在会跟随歌曲。建议在线会话中的所有人都更新。另有：面向 3x Osc、DX10、Granulizer 和 BeepMap 的 FL Studio Plugin options 选项卡、连续滚动、最多 25 个混音器插槽、对已报告问题的修复，以及三位贡献者的工作。
+LYNX SHARE 0.1.33 是一次功能版本。原本需要 FL Studio 自身数据的 FL Studio 原生插件，现在无需安装 FL Studio 即可发声，原生效果器也有了出厂预设。新增：Playlist 中固定的轨道、Master 与返回轨行、音频片段上的拉伸标记、M4A 与 AAC 采样、DirectWave 中的 SoundFont、.gig 和未加密的 Kontakt .nki 乐器、FL Studio 的 Save as 窗口及每个混音器通道上的效果开关、可从一个插入轨拖到另一个插入轨的效果、无需输入即可录音的待录插入轨，以及菜单编辑器。保存时或为 warp 过的音频改变速度时，窗口不再卡住，停止的工程占用的 CPU 更少。导入的 FL Studio 工程按 FL Studio 的时序播放自动化。更新后打开的第一个工程会重建一次缓存的音频。在线会话现在会在对方使用 0.1.32 时提示，打开 Helix 窗口也不再覆写内存。使用 EQUO 的导出现在听起来与播放完全一致。
 
-LYNX SHARE 0.1.31：内置跟踪器，还能打开跟踪器模块（.mod、.xm、.s3m、.it）；LYNX Model，马林巴、颤音琴、木琴、钟琴、管钟和卡林巴的物理模型；JSFX 效果器和乐器脚本；会设置合适布局的欢迎卡片，以及带最近工程的起始页；可找到每条命令的搜索；并排的两个工程，之间可复制粘贴；段落轨、带Smart Tempo的和弦轨和轨道版本；自动化写入模式、捕获自动化和适用于任意旋钮的调制器；FL Studio Mobile .flm导出；片段启动工作流程中内嵌显示的Live机架设备，带Macro Map和Solo / Cue；简易工作流程中的闪避于和回声发送；混音插入轨上的ARA插件；播放效果更接近FL的FL Studio工程；并修复了约30个已报告的问题。
+LYNX SHARE 0.1.32 是一次品质版本。在已满的磁盘上保存不再毁掉工程；导出的 .flp 在 FL Studio 中不再以 DC 形式播放（请重新导出用 0.1.31、0.1.31.1 或 0.1.31.2 制作的 .flp）；导出 .als 不再让 Live 崩溃；与速度同步的 CLAP 插件现在会跟随歌曲。建议在线会话中的所有人都更新。另有：面向 3x Osc、DX10、Granulizer 和 BeepMap 的 FL Studio Plugin options 选项卡、连续滚动、最多 25 个混音器插槽、对已报告问题的修复，以及三位贡献者的工作。
 
 ## Features
 

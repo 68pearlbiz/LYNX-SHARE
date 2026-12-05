@@ -64,6 +64,7 @@ class BrowserComponent final : public juce::Component,
                                private juce::Timer
 {
 public:
+    static juce::String nothingFoundText (const juce::String& query); // (round 190td: Live's "No Results" in Clip-launch)
     // Live's pad menu › Next Similar (round 190el, ui/RackEditor.cpp): the samples most like `file` in the main
     // Browser's folders, nearest first, from its "Find similar samples" index (the first use starts the analysis, as the
     // Browser's own does). `done` runs on the message thread, with an empty list when there is no Browser or no match yet.
@@ -191,6 +192,9 @@ public:
     void paintOverChildren (juce::Graphics& g) override; // the outline while a folder is dragged over
     bool folderDragOver = false;
     void reloadUserFolders() { rebuildRoots(); } // after the list changed elsewhere (Settings > Files)
+    // issue #393 (round 190uv): the texts naming a key, with the key map's keys as the platform writes them (after the keys changed)
+    void refreshKeyTexts();
+    juce::String searchPlaceholderForSnapshot() const { return searchBox.getTextToShowWhenEmpty(); } // (round 190uv's check)
     juce::Viewport* treeViewForTests() const noexcept { return treeView.get(); } // (round 190ou: --hwheel254test)
     void setSearchForSnapshot (const juce::String& text);
     // For snapshots: selects (and "previews" without sound) the first audio file under the first folder,
@@ -240,6 +244,11 @@ public:
     // round 190lr (DF-96 / DL-102): the folders opened, in order; Backspace / Shift+Backspace (FL), Ctrl+[ / Ctrl+] (Live)
     void noteLocation (const juce::File& folder);
     bool walkHistory (int delta);
+    // round 190ta: FL's "Collapse structure" (the Browser's collapse button, hint "Ctrl+Up Collapse structure"): every folder closes
+    void collapseStructure();
+    // issue #366 (round 190tp): Ctrl+V's files copied in the file manager, copied into the selected folder (folders join
+    // the Browser's list), as a drop there; false when the system clipboard holds no files
+    bool pasteSystemFiles();
     int historySizeForCheck() const noexcept { return (int) locations.size(); }
     int historyAtForCheck() const noexcept { return historyAt; }
     // Issue #182: a typed character selects the next row whose name starts with it (more letters typed quickly: a

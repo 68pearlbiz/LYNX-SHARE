@@ -1,4 +1,9 @@
 #include "ui/Toolbar.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
+#include "ui/FlMods.h" // (issue #393: FL's Ctrl role, ⌘ on a Mac, as the texts say)
+#include "core/MixerRows.h"  // round 190so (widemeter::peakText)
+#include "core/ViewExtras.h" // round 190so
+#include "ui/WorkflowExtras.h"
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -42,7 +47,7 @@ void paintLiveText (juce::Graphics& g, const juce::String& t, juce::Rectangle<in
 {
     g.setColour (lit ? live::onLit : live::text);
     g.setFont (theme::font (theme::type::caption));
-    g.drawFittedText (t, r.reduced (3, 0), j, 1, 0.75f);
+    g.drawFittedText (t, r.reduced (3, 0), j, 1, 1.0f);
 }
 // a small "▾" at the right of a box
 void paintLiveArrow (juce::Graphics& g, juce::Rectangle<int> r, juce::Colour c)
@@ -300,6 +305,12 @@ double secondsForTicksCached (const Song& song, std::uint64_t stamp, std::int64_
 
 juce::String TimeDisplay::text() const
 {
+    return textFor (mode);
+}
+
+// round 190so: the readout in mode `m` (the main display's own, or the second readout's, #343)
+juce::String TimeDisplay::textFor (Mode m) const
+{
     const auto& song = engine.getSong();
     // FL's count-in (round 190jd, live check 190iw Q7): "REC IN 4" ... "REC IN 1", one per beat, before the position
     // (the Pattern layout's FL look; the Clip-launch and Simple layouts keep showing the position)
@@ -325,13 +336,13 @@ juce::String TimeDisplay::text() const
     }
 
     const auto fl = look == toolbarlayout::Look::fl;
-    if (mode == Mode::bars && fl)
+    if (m == Mode::bars && fl)
         return barStepTick (song, ticks, song.meter());
-    if (mode == Mode::bars || mode == Mode::beats)
+    if (m == Mode::bars || m == Mode::beats)
         return barBeatStep (song, ticks, song.meter());
 
     const auto seconds = secondsForTicksCached (song, engine.getSongStamp(), (std::int64_t) ticks);
-    if (mode == Mode::smpte)
+    if (m == Mode::smpte)
         return juce::String (timecode::format (seconds, smpteRate));
     const auto whole = (int) seconds;
     // (round 190jo FM-6: FL's "M:S:CS" without the spaces in the Pattern toolbar)
@@ -399,7 +410,7 @@ void TimeDisplay::paintLook (juce::Graphics& g)
             g.fillRect (area);
             g.setColour (live::onLit);
             g.setFont (theme::font (theme::type::caption));
-            g.drawFittedText (readout.replace (" : ", ". "), area.withTrimmedRight (4).reduced (3, 0), juce::Justification::centredRight, 1, 0.75f);
+            g.drawFittedText (readout.replace (" : ", ". "), area.withTrimmedRight (4).reduced (3, 0), juce::Justification::centredRight, 1, 1.0f);
             return;
         }
         paintLiveText (g, mode == Mode::bars ? readout.replace (" : ", ". ") : readout.replace (" ", ""), area.withTrimmedRight (4), false,
@@ -486,12 +497,17 @@ void TimeDisplay::paint (juce::Graphics& g)
     g.setFont (readoutFont);
     g.drawText (readout, area.withTrimmedBottom (11), juce::Justification::centred, false);
     g.setColour (colour::textDisabled);
-    g.setFont (font (type::caption - 1.0f));
-    // (fitted: a translation or a larger Text size (issue #189) narrows the letters instead of cutting the label off)
-    g.drawFittedText (mode == Mode::clock   ? tr ("MIN : SEC : CS")
-                      : mode == Mode::smpte ? "SMPTE " + juce::String (timecode::rates[smpteRate].name)
-                                            : tr ("BAR : BEAT : STEP"), area.withTrimmedTop (area.getHeight() - 14).withTrimmedBottom (2).reduced (2, 0),
-                      juce::Justification::centred, 1, 0.6f);
+    // (fitted: a translation or a larger Text size (issue #189) sets the label smaller, as the digits above, instead of
+    // cutting it off; issue #379, round 190ul: smaller letters, no longer narrower ones)
+    const auto label = mode == Mode::clock   ? tr ("MIN : SEC : CS")
+                       : mode == Mode::smpte ? "SMPTE " + juce::String (timecode::rates[smpteRate].name)
+                                             : tr ("BAR : BEAT : STEP");
+    const auto labelArea = area.withTrimmedTop (area.getHeight() - 14).withTrimmedBottom (2).reduced (2, 0);
+    auto labelFont = font (type::caption - 1.0f);
+    for (int i = 0; i < 6 && labelFont.getHeight() > 7.0f && textcache::stringWidth (labelFont, label) > (float) labelArea.getWidth(); ++i)
+        labelFont = labelFont.withHeight (juce::jmax (7.0f, labelFont.getHeight() * 0.92f));
+    g.setFont (labelFont);
+    g.drawFittedText (label, labelArea, juce::Justification::centred, 1, 1.0f);
 }
 
 void TimeDisplay::mouseUp (const juce::MouseEvent& e)
@@ -512,6 +528,11 @@ void TimeDisplay::mouseUp (const juce::MouseEvent& e)
 
 void TimeDisplay::showMenu()
 {
+    buildMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+}
+
+juce::PopupMenu TimeDisplay::buildMenu() // (round 190ta: built apart for --rea190tatest's pictures)
+{
     juce::PopupMenu menu;
     menu.addSectionHeader (tr ("Mode"));
     auto set = [this] (Mode m, int rate) {
@@ -531,8 +552,123 @@ void TimeDisplay::showMenu()
         menu.addItem (tr ("Bar : Beat : Step"), true, mode == Mode::bars || mode == Mode::beats, [set] { set (Mode::bars, -1); });
     menu.addItem (tr ("Minute : Second : Centisecond"), true, mode == Mode::clock, [set] { set (Mode::clock, -1); });
     for (int i = 0; i < timecode::rateCount; ++i)
-        menu.addItem ("SMPTE " + juce::String (timecode::rates[i].name) + " fps", true, mode == Mode::smpte && smpteRate == i, [set, i] { set (Mode::smpte, i); });
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+        menu.addItem (juce::String (timecode::menuLabel (i)), true, mode == Mode::smpte && smpteRate == i, [set, i] { set (Mode::smpte, i); }); // (round 190ta: FL's words)
+    if (look == toolbarlayout::Look::fl) // round 190so (issue #343, LYNX extra): REAPER's "Secondary time unit"
+        menu.addSubMenu (tr ("Secondary time unit (LYNX)"), secondaryUnitMenu());
+    return menu;
+}
+
+juce::PopupMenu TimeDisplay::secondaryUnitMenu()
+{
+    using toolbarextras::Secondary;
+    juce::PopupMenu sub;
+    const auto pick = [] (Secondary unit) {
+        if (unit == Secondary::none)
+        {
+            workflowextras::setExtra ("toolbar.secondaryTime", false);
+            return;
+        }
+        toolbarextras::secondaryUnit = unit;
+        if (! toolbarextras::secondaryTime)
+            workflowextras::setExtra ("toolbar.secondaryTime", true);
+        else if (workflowextras::onChanged)
+            workflowextras::onChanged(); // (saved; the readout shows the new unit)
+    };
+    const auto on = toolbarextras::secondaryTime;
+    sub.addItem (tr ("None"), true, ! on, [pick] { pick (Secondary::none); });
+    sub.addItem (tr ("The other unit (time with bars, bars with time)"), true, on && toolbarextras::secondaryUnit == Secondary::automatic, [pick] { pick (Secondary::automatic); });
+    sub.addItem (tr ("Bar : step : tick"), true, on && toolbarextras::secondaryUnit == Secondary::bars, [pick] { pick (Secondary::bars); });
+    sub.addItem (tr ("Minutes : seconds : hundredths"), true, on && toolbarextras::secondaryUnit == Secondary::clock, [pick] { pick (Secondary::clock); });
+    sub.addItem (tr ("SMPTE time code"), true, on && toolbarextras::secondaryUnit == Secondary::smpte, [pick] { pick (Secondary::smpte); });
+    sub.addItem (tr ("Bar : beat : step"), true, on && toolbarextras::secondaryUnit == Secondary::beats, [pick] { pick (Secondary::beats); });
+    return sub;
+}
+
+// --- round 190so (issue #343): the second time readout ---------------------------------------------------------------
+TimeDisplay::Mode SecondaryTime::modeNow() const
+{
+    using toolbarextras::Secondary;
+    switch (toolbarextras::resolve (toolbarextras::secondaryUnit, main.showsTime()))
+    {
+        case Secondary::clock: return TimeDisplay::Mode::clock;
+        case Secondary::smpte: return TimeDisplay::Mode::smpte;
+        case Secondary::beats: return TimeDisplay::Mode::beats;
+        case Secondary::bars:
+        case Secondary::automatic:
+        case Secondary::none: break;
+    }
+    return TimeDisplay::Mode::bars;
+}
+
+void SecondaryTime::update()
+{
+    if (! isShowing())
+        return;
+    // (as the main display: the ticks alone repaint at most every 100 ms)
+    const auto m = modeNow();
+    const auto t = main.textFor (m);
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto ticksOnly = m == TimeDisplay::Mode::bars && t.length() == shown.length() && t.length() > 3 && t.dropLastCharacters (2) == shown.dropLastCharacters (2);
+    if (t != shown && ! (ticksOnly && now - shownAt < 100u))
+    {
+        shown = t;
+        shownAt = now;
+        repaint();
+    }
+}
+
+void SecondaryTime::paint (juce::Graphics& g)
+{
+    using namespace theme;
+    const auto area = getLocalBounds();
+    g.setColour (colour::bg1);
+    g.fillRoundedRectangle (area.toFloat(), radius::md);
+    if (isMouseOver())
+    {
+        g.setColour (colour::borderStrong);
+        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), radius::md, 1.0f);
+    }
+    const auto m = modeNow();
+    const auto caption = m == TimeDisplay::Mode::clock ? juce::String ("M:S:CS") : m == TimeDisplay::Mode::smpte ? juce::String ("SMPTE")
+                         : m == TimeDisplay::Mode::beats ? juce::String ("BAR:BEAT:STEP") : juce::String ("B:S:T");
+    g.setColour (colour::textSecondary);
+    g.setFont (font (8.0f, true));
+    g.drawText (caption, area.reduced (6, 0).withTrimmedTop (2).withHeight (10), juce::Justification::topLeft, false);
+    const auto readout = shown.isEmpty() ? main.textFor (m) : shown;
+    auto f = monoFont (juce::jmin (20.0f, (float) area.getHeight() * 0.5f));
+    for (int i = 0; i < 12 && textcache::stringWidth (f, readout) > (float) area.getWidth() - 10.0f; ++i)
+        f = f.withHeight (f.getHeight() * 0.92f);
+    g.setColour (colour::textPrimary);
+    g.setFont (f);
+    g.drawText (readout, area.withTrimmedTop (10), juce::Justification::centred, false);
+}
+
+void SecondaryTime::mouseUp (const juce::MouseEvent& e)
+{
+    if (! getLocalBounds().contains (e.getPosition()))
+        return;
+    if (e.mods.isPopupMenu())
+    {
+        main.secondaryUnitMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+        return;
+    }
+    // a click: the next unit (time, bars, SMPTE), as the main display's click
+    using toolbarextras::Secondary;
+    const auto m = modeNow();
+    toolbarextras::secondaryUnit = m == TimeDisplay::Mode::clock ? Secondary::smpte : m == TimeDisplay::Mode::smpte ? Secondary::bars : Secondary::clock;
+    shown = {};
+    update();
+    repaint();
+    if (workflowextras::onChanged)
+        workflowextras::onChanged();
+}
+
+ui::Hint SecondaryTime::hintAt (juce::Point<int>)
+{
+    ui::Hint h;
+    h.text = tr ("Second time readout (LYNX)") + "  " + tr ("[LMB] next unit  [RMB] secondary time unit");
+    h.value = main.textFor (modeNow());
+    return h;
 }
 
 ui::Hint TimeDisplay::hintAt (juce::Point<int>)
@@ -871,7 +1007,7 @@ void MasterKnob::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
     {
         const auto delta = std::abs (wheel.deltaY) >= std::abs (wheel.deltaX) ? wheel.deltaY : -wheel.deltaX;
         if (delta != 0.0f)
-            setValue (value() + (delta > 0.0f ? 1.0 : -1.0) * (wheel.isReversed ? -1.0 : 1.0) * (e.mods.isCtrlDown() ? 1.0 : 100.0));
+            setValue (value() + (delta > 0.0f ? 1.0 : -1.0) * (wheel.isReversed ? -1.0 : 1.0) * (flmods::ctrl (e.mods) ? 1.0 : 100.0));
         return;
     }
 
@@ -1497,10 +1633,10 @@ void KeyPanel::paintThreeParts (juce::Graphics& g)
     const auto ink = scaleOn ? live::text : dim;
     g.setFont (theme::font (theme::type::caption));
     g.setColour (ink);
-    g.drawFittedText (rootText, root.withTrimmedRight (10).reduced (3, 0), juce::Justification::centredLeft, 1, 0.75f);
+    g.drawFittedText (rootText, root.withTrimmedRight (10).reduced (3, 0), juce::Justification::centredLeft, 1, 1.0f);
     paintLiveArrow (g, root, ink);
     g.setColour (ink);
-    g.drawFittedText (modeText, mode.withTrimmedRight (10).reduced (3, 0), juce::Justification::centredLeft, 1, 0.75f);
+    g.drawFittedText (modeText, mode.withTrimmedRight (10).reduced (3, 0), juce::Justification::centredLeft, 1, 1.0f);
     paintLiveArrow (g, mode, ink);
 }
 
@@ -1739,6 +1875,8 @@ bool OutputMonitor::update (double nowMs)
             sideHoldMs[c] = 1000.0;
         }
         sideClipMs[c] = v >= 0.999f ? 2000.0 : juce::jmax (0.0, sideClipMs[c] - elapsed);
+        if (toolbarextras::meterValues) // (round 190so: the numbers beside the bars, the highest since a reset)
+            sideMax[c] = juce::jmax (sideMax[c], v);
     }
     now = juce::jmax (now, juce::jmax (sideNow[0], sideNow[1]));
 
@@ -1906,7 +2044,14 @@ void OutputMonitor::mouseDown (const juce::MouseEvent& e)
                 onModeChanged(); // (saved with the mode)
         });
         menu.addSeparator();
+        // round 190so (issue #294, LYNX extra; also in Settings › LYNX extras)
+        menu.addItem (tr ("Peak values on the output meter (LYNX)"), true, toolbarextras::meterValues, [this] {
+            workflowextras::setExtra ("toolbar.meterValues", ! toolbarextras::meterValues);
+            sideMax.fill (0.0f);
+            repaint();
+        });
         menu.addItem (tr ("Reset the peak hold and clip light"), [this] {
+            sideMax.fill (0.0f);
             held = 0.0f;
             clipMs = holdMs = 0.0;
             sideHeld.fill (0.0f);
@@ -1918,6 +2063,13 @@ void OutputMonitor::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    // round 190so: a click on the numbers resets them (anywhere else it switches the display, FL's gesture)
+    if (e.mods.isLeftButtonDown() && valuesArea().expanded (1.0f, 3.0f).contains (e.position))
+    {
+        sideMax.fill (0.0f);
+        repaint();
+        return;
+    }
     if (e.mods.isLeftButtonDown())
         setMode ((mode + 1) % modeCount);
 }
@@ -1940,6 +2092,22 @@ void OutputMonitor::paintDisplay (juce::Graphics& g, bool software)
     // a side's bar turns red while it clipped recently (FL: "If the bars turn red your project is clipping")
     auto level = [] (float gain) { return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (gain, -60.0f) + 60.0f) / 60.0f); };
     area.removeFromRight (getLocalBounds().toFloat().getRight() - barsArea().getX() + 2.0f);
+    // round 190so (issue #294, LYNX extra): the highest peak of each side since a reset, in dBFS, left of its bar (red from
+    // 0 dB); the scope gives up that room. FL 2026 shows the level only in the hint bar (live check 190so tb2)
+    if (const auto values = valuesArea(); ! values.isEmpty())
+    {
+        area.removeFromRight (values.getWidth() + 2.0f);
+        const auto valueFont = font (9.0f, true);
+        g.setFont (valueFont);
+        for (int side = 0; side < 2; ++side)
+        {
+            const auto bar = barArea (side);
+            const auto gain = sideMax[(std::size_t) side];
+            g.setColour (gain >= 0.999f ? colour::meterClip : colour::textPrimary);
+            g.drawText (juce::String (widemeter::peakText (gain)), juce::Rectangle<float> (values.getX(), bar.getCentreY() - 6.0f, values.getWidth(), 12.0f),
+                        juce::Justification::centredRight, false);
+        }
+    }
     for (int side = 0; side < 2; ++side)
     {
         const auto bar = barArea (side);
@@ -2062,6 +2230,11 @@ ui::Hint OutputMonitor::hintAt (juce::Point<int> p)
     ui::Hint h;
     h.hasMenu = true;
     const auto bars = barsArea();
+    if (valuesArea().expanded (1.0f, 3.0f).contains (p.toFloat())) // (round 190so)
+    {
+        h.text = tr ("Highest peak of each side since a reset, in dBFS (LYNX)  [LMB] reset");
+        return h;
+    }
     if (bars.expanded (1.0f, 2.0f).contains (p.toFloat())) // FL: the level at the pointer's position on the peak meter
     {
         const auto x01 = juce::jlimit (0.0f, 1.0f, ((float) p.x + 0.5f - bars.getX()) / juce::jmax (1.0f, bars.getWidth()));
@@ -2085,6 +2258,14 @@ juce::Rectangle<float> OutputMonitor::barsArea() const
     const auto w = juce::jlimit (24.0f, 90.0f, std::round (area.getWidth() * 0.4f));
     const auto h = juce::jmin (area.getHeight(), 21.0f);
     return area.removeFromRight (w).withSizeKeepingCentre (w, h);
+}
+
+juce::Rectangle<float> OutputMonitor::valuesArea() const
+{
+    if (! toolbarextras::meterValues || getWidth() < 70)
+        return {};
+    const auto bars = barsArea();
+    return { bars.getX() - 28.0f, bars.getY(), 26.0f, bars.getHeight() };
 }
 
 juce::Rectangle<float> OutputMonitor::barArea (int side) const
@@ -2116,81 +2297,370 @@ void OutputMonitor::setSidesForShot (float left, float right, bool clipLeft, boo
     sidePeak = { left, right };
     sideHeld = { juce::jmin (1.0f, left * 1.12f), juce::jmin (1.0f, right * 1.12f) };
     sideClipMs = { clipLeft ? 2000.0 : 0.0, clipRight ? 2000.0 : 0.0 };
+    sideMax = { clipLeft ? 1.0f : juce::jmin (1.0f, left * 1.12f), clipRight ? 1.0f : juce::jmin (1.0f, right * 1.12f) }; // (round 190so)
     repaint();
 }
 
 // --- customize -------------------------------------------------------------------------------------
 
-CustomizePanel::CustomizePanel (const toolbarlayout::Layout& l) : layout (l)
+CustomizePanel::CustomizePanel (const toolbarlayout::Layout& l) : CustomizePanel (Host {}, 0)
 {
+    layout = l;
+    host.layout = [this] { return layout; };
+    host.setLayout = [this] (const toolbarlayout::Layout& changedLayout) {
+        layout = changedLayout;
+        if (onChange)
+            onChange (layout);
+    };
+    refresh();
+}
+
+CustomizePanel::CustomizePanel (Host h, int startTab) : host (std::move (h))
+{
+    using toolbarlayout::Group;
     setWantsKeyboardFocus (true);
+    if (host.layout)
+        layout = host.layout();
+
+    const char* tabNames[] { TR_NOOP ("Toolbar"), TR_NOOP ("Pinned actions"), TR_NOOP ("Track header"), TR_NOOP ("Menus") };
+    for (int i = 0; i < tabCount; ++i)
+    {
+        auto& b = tabButtons[(std::size_t) i];
+        b.setButtonText (tr (tabNames[i]));
+        b.setClickingTogglesState (false);
+        b.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+        b.onClick = [this, i] { showTab (i); };
+        addAndMakeVisible (b);
+    }
+
+    // --- Toolbar ---
+    presetBox.onChange = [this] {
+        const auto id = presetBox.getSelectedId();
+        if (id <= 0)
+            return;
+        if (id <= toolbarlayout::presetCount)
+        {
+            auto l = toolbarlayout::applyPreset (layout, (toolbarlayout::Preset) (id - 1));
+            l.visible = true;
+            layout = l;
+        }
+        else if (host.presets)
+        {
+            const auto presets = host.presets();
+            const auto index = id - 1 - toolbarlayout::presetCount;
+            if (! juce::isPositiveAndBelow (index, (int) presets.size()))
+                return;
+            layout = toolbarlayout::applyUserPreset (layout, presets[(std::size_t) index]);
+        }
+        rebuild();
+        changed();
+    };
+    saveAsButton.setButtonText (tr ("Save preset as..."));
+    updateButton.setButtonText (tr ("Update"));
+    renameButton.setButtonText (tr ("Rename..."));
+    deleteButton.setButtonText (tr ("Delete preset"));
+    const auto userIndex = [this] { return presetBox.getSelectedId() - 1 - toolbarlayout::presetCount; };
+    saveAsButton.onClick = [this] {
+        if (host.saveAs)
+            host.saveAs ([safe = juce::Component::SafePointer<CustomizePanel> (this)] {
+                if (safe != nullptr)
+                    safe->refreshPresetBox();
+            });
+    };
+    updateButton.onClick = [this, userIndex] {
+        if (host.updatePreset && userIndex() >= 0)
+            host.updatePreset (userIndex());
+        refreshPresetBox();
+    };
+    renameButton.onClick = [this, userIndex] {
+        if (host.renamePreset && userIndex() >= 0)
+            host.renamePreset (userIndex(), [safe = juce::Component::SafePointer<CustomizePanel> (this)] {
+                if (safe != nullptr)
+                    safe->refreshPresetBox();
+            });
+    };
+    deleteButton.onClick = [this, userIndex] {
+        if (host.deletePreset && userIndex() >= 0)
+            host.deletePreset (userIndex());
+        refreshPresetBox();
+    };
+    ui::setHint (saveAsButton, tr ("Saves the toolbar as it is now under a name (FL's \"Save preset as...\"): panels, order, widths, One row, Grouped, icon size and pinned actions"));
+    ui::setHint (updateButton, tr ("Saves the toolbar as it is now into the chosen preset of yours"));
+
     upButton.setButtonText (tr ("Move up"));
     downButton.setButtonText (tr ("Move down"));
     resetButton.setButtonText (tr ("Reset to default"));
     upButton.onClick = [this] { move (-1); };
     downButton.onClick = [this] { move (1); };
     resetButton.onClick = [this] {
-        layout = toolbarlayout::Layout::makeDefault();
-        iconSizeBox.setSelectedId ((int) layout.iconSize + 1, juce::dontSendNotification);
-        scaleBox.setSelectedId (layout.uiScale, juce::dontSendNotification);
+        auto d = toolbarlayout::Layout::makeDefault();
+        d.pins = layout.pins; // (the pinned actions are the user's: Unpin removes them)
+        d.uiScale = layout.uiScale;
+        layout = d;
         rebuild();
         changed();
     };
+    oneRowSwitch.setButtonText (tr ("One row (FL single line)"));
+    groupedSwitch.setButtonText (tr ("Grouped look (framed panels, steady spacing)"));
+    separatorsSwitch.setButtonText (tr ("Separators"));
+    oneRowSwitch.onClick = [this] { layout.oneRow = oneRowSwitch.getToggleState(); changed(); };
+    groupedSwitch.onClick = [this] { layout.grouped = groupedSwitch.getToggleState(); changed(); };
+    separatorsSwitch.onClick = [this] { layout.separators = separatorsSwitch.getToggleState(); changed(); };
 
     iconSizeBox.addItem (tr ("Small icons"), 1);
     iconSizeBox.addItem (tr ("Medium icons"), 2);
     iconSizeBox.addItem (tr ("Large icons"), 3);
-    iconSizeBox.setSelectedId ((int) layout.iconSize + 1, juce::dontSendNotification);
     iconSizeBox.onChange = [this] {
         layout.iconSize = (toolbarlayout::IconSize) (iconSizeBox.getSelectedId() - 1);
         changed();
     };
-
     for (auto percent : toolbarlayout::uiScales)
         scaleBox.addItem (juce::String (percent) + "%", percent);
-    if (scaleBox.indexOfItemId (layout.uiScale) < 0)
-        scaleBox.addItem (juce::String (layout.uiScale) + "%", layout.uiScale);
-    scaleBox.setSelectedId (layout.uiScale, juce::dontSendNotification);
     scaleBox.onChange = [this] {
         layout.uiScale = toolbarlayout::clampScale (scaleBox.getSelectedId());
         changed();
     };
-
-    for (auto* c : std::initializer_list<juce::Component*> { &upButton, &downButton, &resetButton, &iconSizeBox, &scaleBox })
-        addAndMakeVisible (c);
-
     ui::setHint (iconSizeBox, tr ("Size of the toolbar icons and of the editors' tool icons (Piano Roll, Playlist)"));
     ui::setHint (scaleBox, tr ("Scales the whole interface: text, icons and windows. Useful on high-resolution screens"));
+
+    // --- Pinned actions ---
+    pinPlaceBox.addItem (tr ("In their own row under the toolbar"), 1);
+    pinPlaceBox.addItem (tr ("As a toolbar panel (Pinned actions)"), 2);
+    pinPlaceBox.onChange = [this] {
+        layout.setShown (Group::pinned, pinPlaceBox.getSelectedId() == 2);
+        changed();
+        rebuild();
+    };
+    pinAddButton.setButtonText (tr ("Add..."));
+    pinRenameButton.setButtonText (tr ("Rename..."));
+    pinUpButton.setButtonText (tr ("Move up"));
+    pinDownButton.setButtonText (tr ("Move down"));
+    pinRemoveButton.setButtonText (tr ("Unpin"));
+    pinAddButton.onClick = [this] {
+        if (host.openPalette)
+            host.openPalette();
+    };
+    ui::setHint (pinAddButton, tr ("Opens the command palette: right-click a row › Pin to toolbar"));
+    pinRenameButton.onClick = [this] {
+        if (host.renamePin && juce::isPositiveAndBelow (selectedPin, (int) layout.pins.size()))
+            host.renamePin (selectedPin);
+    };
+    const auto movePin = [this] (int delta) {
+        const auto to = selectedPin + delta;
+        if (! juce::isPositiveAndBelow (selectedPin, (int) layout.pins.size()) || ! juce::isPositiveAndBelow (to, (int) layout.pins.size()))
+            return;
+        std::swap (layout.pins[(std::size_t) selectedPin], layout.pins[(std::size_t) to]);
+        selectedPin = to;
+        changed();
+        refreshPins();
+    };
+    pinUpButton.onClick = [movePin] { movePin (-1); };
+    pinDownButton.onClick = [movePin] { movePin (1); };
+    pinRemoveButton.onClick = [this] {
+        if (! juce::isPositiveAndBelow (selectedPin, (int) layout.pins.size()))
+            return;
+        layout.pins.erase (layout.pins.begin() + selectedPin);
+        selectedPin = juce::jmax (0, juce::jmin (selectedPin, (int) layout.pins.size() - 1));
+        changed();
+        refreshPins();
+    };
+
+    // --- Track header ---
+    for (int i = 0; i < trackheader::elementCount; ++i)
+    {
+        auto& c = headerChecks[(std::size_t) i];
+        c.setButtonText (tr (trackheader::elementName ((trackheader::Element) i)));
+        c.onClick = [this, i] {
+            trackheader::current().setShown ((trackheader::Element) i, headerChecks[(std::size_t) i].getToggleState());
+            if (host.headerChanged)
+                host.headerChanged();
+        };
+    }
+    insertsSwitch.setButtonText (tr ("Insert effects (a column of the track's effects)"));
+    metersSwitch.setButtonText (tr ("Wide track meters with the dB scale (LYNX)"));
+    roomSwitch.setButtonText (tr ("Wide linked track headers show an I/O column (LYNX)"));
+    const std::pair<juce::ToggleButton*, const char*> switches[] { { &insertsSwitch, "playlist.trackInserts" }, { &metersSwitch, "playlist.wideMeters" },
+                                                                    { &roomSwitch, "playlist.headerRoom" } };
+    for (const auto& [button, id] : switches)
+        button->onClick = [this, b = button, id] {
+            if (host.setExtra)
+                host.setExtra (id, b->getToggleState());
+            if (host.headerChanged)
+                host.headerChanged();
+        };
+    volumeAsBox.addItem (tr ("Volume as a fader (under the name)"), 1);
+    volumeAsBox.addItem (tr ("Volume as a knob (beside the pan knob)"), 2);
+    volumeAsBox.onChange = [this] {
+        trackheader::current().volumeKnob = volumeAsBox.getSelectedId() == 2;
+        if (host.headerChanged)
+            host.headerChanged();
+    };
+    headerDefaultButton.setButtonText (tr ("Default (as before)"));
+    headerDefaultButton.onClick = [this] {
+        trackheader::current() = {};
+        refreshHeader();
+        if (host.headerChanged)
+            host.headerChanged();
+    };
+
+    for (auto* c : std::initializer_list<juce::Component*> { &presetBox, &saveAsButton, &updateButton, &renameButton, &deleteButton, &upButton, &downButton,
+                                                             &resetButton, &oneRowSwitch, &groupedSwitch, &separatorsSwitch, &iconSizeBox, &scaleBox,
+                                                             &pinPlaceBox, &pinAddButton, &pinRenameButton, &pinUpButton, &pinDownButton, &pinRemoveButton,
+                                                             &insertsSwitch, &metersSwitch, &roomSwitch, &volumeAsBox, &headerDefaultButton })
+        addChildComponent (c);
+    for (auto& c : headerChecks)
+        addChildComponent (c);
+    // --- Menus (round 190tr, #300): its menus are built the first time the tab shows ---
+    menuPage = std::make_unique<MenuEditorPage> (host.menus);
+    menuPage->setComponentID ("customize.menus");
+    addChildComponent (*menuPage);
+
     rebuild();
-    setSize (460, 2 * 16 + 24 + toolbarlayout::groupCount * rowHeight + rowHeight + 16 + 2 * 34 + 12 + 30);
+    // the size: the tallest page (the Toolbar page's list), at most what the screen has (fitContentToScreen)
+    setSize (640, 12 + 30 + 12 + 2 * 30 + 12 + 20 + (toolbarlayout::groupCount + 1) * rowHeight + 12 + 3 * 24 + 8 + 30 + 12 + 30 + 16);
+    showTab (juce::jlimit (0, tabCount - 1, startTab));
 }
+
+void CustomizePanel::refresh()
+{
+    if (host.layout)
+        layout = host.layout();
+    rebuild();
+}
+
+void CustomizePanel::showTab (int t)
+{
+    tab = t;
+    for (int i = 0; i < tabCount; ++i)
+        tabButtons[(std::size_t) i].setToggleState (i == tab, juce::dontSendNotification);
+    const auto on = [this] (std::initializer_list<juce::Component*> parts, int page) {
+        for (auto* c : parts)
+            c->setVisible (tab == page);
+    };
+    on ({ &presetBox, &saveAsButton, &updateButton, &renameButton, &deleteButton, &upButton, &downButton, &resetButton, &oneRowSwitch, &groupedSwitch,
+          &separatorsSwitch, &iconSizeBox, &scaleBox },
+        0);
+    for (auto* c : checks)
+        c->setVisible (tab == 0);
+    for (int i = 0; i < widthBoxes.size(); ++i)
+        widthBoxes[i]->setVisible (tab == 0 && i < (int) layout.entries.size() && toolbarlayout::resizable (layout.entries[(std::size_t) i].group));
+    on ({ &pinPlaceBox, &pinAddButton, &pinRenameButton, &pinUpButton, &pinDownButton, &pinRemoveButton }, 1);
+    on ({ &insertsSwitch, &metersSwitch, &roomSwitch, &volumeAsBox, &headerDefaultButton }, 2);
+    for (auto& c : headerChecks)
+        c.setVisible (tab == 2);
+    if (tab == 2)
+        refreshHeader();
+    if (menuPage != nullptr)
+        menuPage->setVisible (tab == 3);
+    resized();
+    repaint();
+}
+
+juce::Rectangle<int> CustomizePanel::pageArea() const { return getLocalBounds().reduced (16, 12).withTrimmedTop (30 + 12); }
 
 juce::Rectangle<int> CustomizePanel::listArea() const
 {
-    return getLocalBounds().reduced (16).withTrimmedTop (24).withHeight ((toolbarlayout::groupCount + 1) * rowHeight).withTrimmedRight (140);
+    auto r = pageArea().withTrimmedTop (2 * 30 + 12 + 20);
+    return r.withHeight ((toolbarlayout::groupCount + 1) * rowHeight).withTrimmedRight (130);
+}
+
+juce::Rectangle<int> CustomizePanel::pinListArea() const
+{
+    auto r = pageArea().withTrimmedTop (40 + 30 + 24);
+    return r.withHeight (juce::jmin (r.getHeight() - 8, 12 * rowHeight)).withTrimmedRight (130);
+}
+
+void CustomizePanel::refreshPresetBox()
+{
+    presetBox.clear (juce::dontSendNotification);
+    for (int p = 0; p < toolbarlayout::presetCount; ++p)
+        presetBox.addItem (tr (toolbarlayout::presetName ((toolbarlayout::Preset) p)), p + 1);
+    const auto presets = host.presets ? host.presets() : std::vector<toolbarlayout::UserPreset>();
+    if (! presets.empty())
+    {
+        presetBox.addSeparator();
+        presetBox.addSectionHeading (tr ("User presets"));
+        for (int i = 0; i < (int) presets.size(); ++i)
+            presetBox.addItem (juce::String::fromUTF8 (presets[(std::size_t) i].name.c_str()), toolbarlayout::presetCount + 1 + i);
+    }
+    const auto mine = toolbarlayout::matchingUserPreset (presets, layout);
+    const auto factory = toolbarlayout::matchingPreset (layout);
+    if (mine >= 0)
+        presetBox.setSelectedId (toolbarlayout::presetCount + 1 + mine, juce::dontSendNotification);
+    else if (factory < toolbarlayout::presetCount)
+        presetBox.setSelectedId (factory + 1, juce::dontSendNotification);
+    else
+        presetBox.setText (tr ("(your own layout, not saved)"), juce::dontSendNotification);
+    updateButton.setEnabled (mine < 0 && presetBox.getSelectedId() > toolbarlayout::presetCount);
+    renameButton.setEnabled (mine >= 0);
+    deleteButton.setEnabled (mine >= 0);
 }
 
 void CustomizePanel::rebuild()
 {
+    using toolbarlayout::Group;
     checks.clear();
-
+    widthBoxes.clear();
     for (const auto& entry : layout.entries)
     {
-        auto* check = checks.add (new juce::ToggleButton (tr (toolbarlayout::groupName (entry.group))));
-        check->setToggleState (entry.shown, juce::dontSendNotification);
-        check->setWantsKeyboardFocus (false);
         const auto group = entry.group;
-        check->onClick = [this, check, group] {
+        auto* check = checks.add (new juce::ToggleButton (tr (toolbarlayout::groupName (group))));
+        check->setToggleState (entry.shown, juce::dontSendNotification);
+        check->onClick = [this, group, check] {
             layout.setShown (group, check->getToggleState());
+            layout.visible = true;
             select (group);
             changed();
         };
-        // the transport can be hidden, but it is the last group to drop when the window is narrow
-        addAndMakeVisible (check);
+        addChildComponent (check);
+        auto* box = widthBoxes.add (new juce::ComboBox());
+        box->addItem (tr ("Auto"), 1);
+        const auto w = layout.widthOf (group);
+        for (const auto px : { 80, 120, 160, 200, 240, 300, 400 })
+            box->addItem (juce::String (px) + " px", px);
+        if (w > 0 && box->indexOfItemId (w) < 0)
+            box->addItem (juce::String (w) + " px", w);
+        box->setSelectedId (w > 0 ? w : 1, juce::dontSendNotification);
+        box->onChange = [this, group, box] {
+            layout.setWidth (group, box->getSelectedId() <= 1 ? 0 : box->getSelectedId());
+            changed();
+        };
+        ui::setHint (*box, tr ("The panel's width: Auto (the toolbar sizes it) or a width of yours; the toolbar's edit mode drags it at the panel's right edge"));
+        addChildComponent (box);
     }
+    iconSizeBox.setSelectedId ((int) layout.iconSize + 1, juce::dontSendNotification);
+    if (scaleBox.indexOfItemId (layout.uiScale) < 0)
+        scaleBox.addItem (juce::String (layout.uiScale) + "%", layout.uiScale);
+    scaleBox.setSelectedId (layout.uiScale, juce::dontSendNotification);
+    oneRowSwitch.setToggleState (layout.oneRow, juce::dontSendNotification);
+    groupedSwitch.setToggleState (layout.grouped, juce::dontSendNotification);
+    separatorsSwitch.setToggleState (layout.separators, juce::dontSendNotification);
+    pinPlaceBox.setSelectedId (layout.isShown (Group::pinned) ? 2 : 1, juce::dontSendNotification);
+    refreshPresetBox();
+    refreshPins();
+    showTab (tab);
+}
 
-    resized();
+void CustomizePanel::refreshPins()
+{
+    const auto any = ! layout.pins.empty();
+    for (auto* b : { &pinRenameButton, &pinRemoveButton })
+        b->setEnabled (any && host.renamePin != nullptr);
+    pinRemoveButton.setEnabled (any);
+    pinUpButton.setEnabled (any && selectedPin > 0);
+    pinDownButton.setEnabled (any && selectedPin + 1 < (int) layout.pins.size());
     repaint();
+}
+
+void CustomizePanel::refreshHeader()
+{
+    const auto& h = trackheader::current();
+    for (int i = 0; i < trackheader::elementCount; ++i)
+        headerChecks[(std::size_t) i].setToggleState (h.isShown ((trackheader::Element) i), juce::dontSendNotification);
+    volumeAsBox.setSelectedId (h.volumeKnob ? 2 : 1, juce::dontSendNotification);
+    insertsSwitch.setToggleState (host.extraOn && host.extraOn ("playlist.trackInserts"), juce::dontSendNotification);
+    metersSwitch.setToggleState (host.extraOn && host.extraOn ("playlist.wideMeters"), juce::dontSendNotification);
+    roomSwitch.setToggleState (host.extraOn && host.extraOn ("playlist.headerRoom"), juce::dontSendNotification);
 }
 
 void CustomizePanel::select (toolbarlayout::Group g)
@@ -2204,8 +2674,9 @@ void CustomizePanel::select (toolbarlayout::Group g)
 
 void CustomizePanel::changed()
 {
-    if (onChange)
-        onChange (layout);
+    if (host.setLayout)
+        host.setLayout (layout);
+    refreshPresetBox();
 }
 
 void CustomizePanel::move (int delta)
@@ -2220,27 +2691,82 @@ void CustomizePanel::move (int delta)
 
 void CustomizePanel::resized()
 {
-    auto list = listArea();
-    list.removeFromTop (rowHeight); // the fixed first row: the menu and the hint bar
-
-    for (auto* check : checks)
-        check->setBounds (list.removeFromTop (rowHeight).reduced (8, 3));
-
-    auto side = getLocalBounds().reduced (16).withTrimmedTop (24 + rowHeight).withLeft (listArea().getRight() + 12);
-    upButton.setBounds (side.removeFromTop (28));
-    side.removeFromTop (6);
-    downButton.setBounds (side.removeFromTop (28));
-
-    auto bottom = getLocalBounds().reduced (16).withTop (listArea().getBottom() + 16);
-    auto row = bottom.removeFromTop (28);
-    row.removeFromLeft (110);
-    iconSizeBox.setBounds (row.removeFromLeft (140));
-    bottom.removeFromTop (6);
-    row = bottom.removeFromTop (28);
-    row.removeFromLeft (110);
-    scaleBox.setBounds (row.removeFromLeft (140));
-    bottom.removeFromTop (12);
-    resetButton.setBounds (bottom.removeFromTop (28).removeFromLeft (160));
+    auto tabs = getLocalBounds().reduced (16, 12).removeFromTop (30);
+    for (auto& b : tabButtons)
+    {
+        const auto w = juce::roundToInt (textcache::stringWidth (theme::font (theme::type::body), b.getButtonText())) + 32;
+        b.setBounds (tabs.removeFromLeft (w));
+        tabs.removeFromLeft (4);
+    }
+    auto page = pageArea();
+    // Toolbar: the preset box over its buttons (each as wide as its text: the longest translations fit, 190ss review 1)
+    {
+        auto r = page;
+        auto row = r.removeFromTop (30).reduced (0, 2);
+        row.removeFromLeft (70);
+        presetBox.setBounds (row.withWidth (juce::jmin (row.getWidth(), 360)));
+        row = r.removeFromTop (30).reduced (0, 2);
+        row.removeFromLeft (70);
+        for (auto* b : { &saveAsButton, &updateButton, &renameButton, &deleteButton })
+        {
+            const auto w = juce::jmin (row.getWidth(), b->getBestWidthForHeight (row.getHeight()) + 12);
+            b->setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (6);
+        }
+        auto list = listArea();
+        list.removeFromTop (rowHeight); // the fixed first row: the menu and the hint bar
+        for (int i = 0; i < checks.size(); ++i)
+        {
+            auto line = list.removeFromTop (rowHeight);
+            widthBoxes[i]->setBounds (line.removeFromRight (100).reduced (2, 2));
+            checks[i]->setBounds (line.reduced (8, 1));
+        }
+        auto side = listArea().withLeft (listArea().getRight() + 12).withRight (page.getRight()).withTrimmedTop (rowHeight);
+        upButton.setBounds (side.removeFromTop (28));
+        side.removeFromTop (6);
+        downButton.setBounds (side.removeFromTop (28));
+        auto bottom = page.withTop (listArea().getBottom() + 12);
+        for (auto* t : { &oneRowSwitch, &groupedSwitch, &separatorsSwitch })
+            t->setBounds (bottom.removeFromTop (24));
+        bottom.removeFromTop (8);
+        auto sizes = bottom.removeFromTop (30).reduced (0, 2);
+        sizes.removeFromLeft (100);
+        iconSizeBox.setBounds (sizes.removeFromLeft (150));
+        sizes.removeFromLeft (130);
+        scaleBox.setBounds (sizes.removeFromLeft (110));
+        bottom.removeFromTop (12);
+        resetButton.setBounds (bottom.removeFromTop (28).removeFromLeft (180));
+    }
+    // Pinned actions
+    {
+        auto r = page.withTrimmedTop (40);
+        auto row = r.removeFromTop (30).reduced (0, 2);
+        row.removeFromLeft (130);
+        pinPlaceBox.setBounds (row.withWidth (juce::jmin (row.getWidth(), 340)));
+        auto side = pinListArea().withLeft (pinListArea().getRight() + 12).withRight (page.getRight());
+        for (auto* b : { &pinAddButton, &pinRenameButton, &pinUpButton, &pinDownButton, &pinRemoveButton })
+        {
+            b->setBounds (side.removeFromTop (28));
+            side.removeFromTop (6);
+        }
+    }
+    // Track header
+    {
+        auto r = page.withTrimmedTop (40);
+        for (auto& c : headerChecks)
+            c.setBounds (r.removeFromTop (26));
+        r.removeFromTop (8);
+        auto row = r.removeFromTop (30).reduced (0, 2);
+        volumeAsBox.setBounds (row.withWidth (juce::jmin (row.getWidth(), 340)));
+        r.removeFromTop (10);
+        for (auto* t : { &insertsSwitch, &metersSwitch, &roomSwitch })
+            t->setBounds (r.removeFromTop (26));
+        r.removeFromTop (12);
+        headerDefaultButton.setBounds (r.removeFromTop (28).removeFromLeft (200));
+    }
+    // Menus
+    if (menuPage != nullptr)
+        menuPage->setBounds (page);
     select (selected);
 }
 
@@ -2248,51 +2774,106 @@ void CustomizePanel::paint (juce::Graphics& g)
 {
     using namespace theme;
     g.fillAll (colour::bg2);
-    auto area = getLocalBounds().reduced (16);
+    g.setColour (colour::border);
+    g.fillRect (16, 12 + 30 + 4, getWidth() - 32, 1);
+    auto page = pageArea();
     g.setFont (font (type::small, true));
     g.setColour (colour::textSecondary);
-    g.drawText (tr ("Toolbar groups, left to right (uncheck to hide):"), area.removeFromTop (20), juce::Justification::centredLeft);
-
-    auto list = listArea();
-    g.setColour (colour::bg1);
-    g.fillRoundedRectangle (list.toFloat(), radius::md);
-
-    auto first = list.removeFromTop (rowHeight).reduced (8, 3);
-    g.setFont (font (type::body));
-    g.setColour (colour::textDisabled);
-    g.drawText (tr ("Menu and hint bar (always first)"), first.withTrimmedLeft (28), juce::Justification::centredLeft);
-
-    const auto at = layout.indexOf (selected);
-    if (at >= 0)
+    if (tab == 0)
     {
-        g.setColour (colour::accent.withAlpha (0.18f));
-        g.fillRoundedRectangle (list.withY (list.getY() + at * rowHeight).withHeight (rowHeight).reduced (2).toFloat(), radius::md);
+        g.drawText (tr ("Preset"), page.withHeight (30), juce::Justification::centredLeft);
+        g.drawText (tr ("Panels, left to right (uncheck to hide):"), page.withTrimmedTop (2 * 30 + 12).withHeight (20), juce::Justification::centredLeft);
+        g.drawText (tr ("Width"), listArea().withTrimmedTop (-20).withHeight (20).withTrimmedLeft (listArea().getWidth() - 98), juce::Justification::centredLeft);
+        auto list = listArea();
+        g.setColour (colour::bg1);
+        g.fillRoundedRectangle (list.toFloat(), radius::md);
+        auto first = list.removeFromTop (rowHeight).reduced (8, 1);
+        g.setFont (font (type::body));
+        g.setColour (colour::textDisabled);
+        g.drawText (tr ("Menu and hint bar (always first)"), first.withTrimmedLeft (28), juce::Justification::centredLeft);
+        if (layout.hintWidth > 0)
+            g.drawText (juce::String (layout.hintWidth) + " px", first.withTrimmedLeft (first.getWidth() - 92), juce::Justification::centredLeft);
+        if (const auto at = layout.indexOf (selected); at >= 0)
+        {
+            g.setColour (colour::accent.withAlpha (0.18f));
+            g.fillRoundedRectangle (list.withY (list.getY() + at * rowHeight).withHeight (rowHeight).reduced (2).toFloat(), radius::md);
+        }
+        auto bottom = page.withTop (listArea().getBottom() + 12 + 3 * 24 + 8);
+        g.setColour (colour::textSecondary);
+        g.setFont (font (type::small, true));
+        auto sizes = bottom.removeFromTop (30);
+        g.drawText (tr ("Icon size"), sizes.withWidth (96), juce::Justification::centredLeft);
+        g.drawText (tr ("Interface size"), sizes.withTrimmedLeft (100 + 150 + 6).withWidth (122), juce::Justification::centredLeft);
     }
-
-    auto bottom = getLocalBounds().reduced (16).withTop (listArea().getBottom() + 16);
-    g.setColour (colour::textSecondary);
-    g.drawText (tr ("Icon size"), bottom.removeFromTop (28).withWidth (104), juce::Justification::centredLeft);
-    bottom.removeFromTop (6);
-    g.drawText (tr ("Interface size"), /* (round 190qw, 190qx §2.1: one value, one name, as Settings) */ bottom.removeFromTop (28).withWidth (104), juce::Justification::centredLeft);
+    else if (tab == 1)
+    {
+        g.drawFittedText (tr ("Right-click a row of the command palette › Pin to toolbar. Pinned actions show in a row under the toolbar while any is pinned, or in the Pinned actions panel. Toolbar presets keep them."),
+                          page.withHeight (36), juce::Justification::topLeft, 2, 1.0f);
+        g.drawText (tr ("Show them"), page.withTrimmedTop (40).withHeight (30), juce::Justification::centredLeft);
+        auto list = pinListArea();
+        g.setColour (colour::bg1);
+        g.fillRoundedRectangle (list.toFloat(), radius::md);
+        g.setFont (font (type::body));
+        if (layout.pins.empty())
+        {
+            g.setColour (colour::textDisabled);
+            g.drawFittedText (tr ("Nothing pinned yet"), list, juce::Justification::centred, 1);
+        }
+        for (int i = 0; i < (int) layout.pins.size() && (i + 1) * rowHeight <= list.getHeight(); ++i)
+        {
+            const auto row = list.withY (list.getY() + i * rowHeight).withHeight (rowHeight);
+            if (i == selectedPin)
+            {
+                g.setColour (colour::accent.withAlpha (0.18f));
+                g.fillRoundedRectangle (row.reduced (2).toFloat(), radius::md);
+            }
+            g.setColour (colour::textPrimary);
+            g.drawText (juce::String::fromUTF8 (layout.pins[(std::size_t) i].name.c_str()), row.reduced (10, 0).withTrimmedRight (row.getWidth() / 2),
+                        juce::Justification::centredLeft, true);
+            g.setColour (colour::textSecondary);
+            g.setFont (font (type::small));
+            auto id = juce::String::fromUTF8 (layout.pins[(std::size_t) i].id.c_str());
+            if (id.startsWith ("menu:"))
+                id = id.substring (5);
+            g.drawText (id, row.reduced (10, 0).withTrimmedLeft (row.getWidth() / 2), juce::Justification::centredLeft, true);
+            g.setFont (font (type::body));
+        }
+    }
+    else if (tab == 2)
+    {
+        g.drawFittedText (tr ("What the linked Playlist track headers show (Playlist tracks linked to mixer tracks: Settings › LYNX extras). FL's own track headers keep FL's look."),
+                          page.withHeight (36), juce::Justification::topLeft, 2, 1.0f);
+    }
 }
 
 void CustomizePanel::mouseDown (const juce::MouseEvent& e)
 {
-    auto list = listArea();
-    list.removeFromTop (rowHeight);
-
-    if (list.contains (e.getPosition()))
+    if (tab == 0)
     {
-        const auto row = (e.y - list.getY()) / rowHeight;
-        if (row >= 0 && row < (int) layout.entries.size())
-            select (layout.entries[(std::size_t) row].group);
+        auto list = listArea();
+        list.removeFromTop (rowHeight);
+        if (list.contains (e.getPosition()))
+        {
+            const auto row = (e.y - list.getY()) / rowHeight;
+            if (row >= 0 && row < (int) layout.entries.size())
+                select (layout.entries[(std::size_t) row].group);
+        }
+    }
+    else if (tab == 1 && pinListArea().contains (e.getPosition()))
+    {
+        const auto row = (e.y - pinListArea().getY()) / rowHeight;
+        if (juce::isPositiveAndBelow (row, (int) layout.pins.size()))
+        {
+            selectedPin = row;
+            refreshPins();
+        }
     }
 }
 
 bool CustomizePanel::keyPressed (const juce::KeyPress& key)
 {
     const auto up = key.getKeyCode() == juce::KeyPress::upKey, down = key.getKeyCode() == juce::KeyPress::downKey;
-    if (! up && ! down)
+    if (tab != 0 || (! up && ! down))
         return false;
 
     if (key.getModifiers().isAltDown())
@@ -2323,6 +2904,8 @@ Icon EditOverlay::groupIcon (toolbarlayout::Group g)
         case Group::chord: return Icon::pianoRoll;
         case Group::multilink: return Icon::link;
         case Group::key: return Icon::scaleSnap;
+        case Group::pinned: return Icon::pin;     // (round 190ss)
+        case Group::worktime: return Icon::clock; // (round 190ss)
         case Group::count_: break;
     }
     return Icon::none;
@@ -2333,12 +2916,17 @@ EditOverlay::EditOverlay (Host h, int height) : host (std::move (h)), toolbarHei
     setWantsKeyboardFocus (true);
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 
-    for (int p = 0; p < toolbarlayout::presetCount; ++p)
-        presetBox.addItem (tr (toolbarlayout::presetName ((toolbarlayout::Preset) p)), p + 1);
     presetBox.setTextWhenNothingSelected (tr ("Custom"));
+    fillPresetBox();
     presetBox.onChange = [this] {
         const auto id = presetBox.getSelectedId();
-        if (id > 0)
+        if (id >= userPresetId) // round 190ss: the user's own presets too (FL's tray lists its User Presets)
+        {
+            const auto presets = host.userPresets ? host.userPresets() : std::vector<toolbarlayout::UserPreset>();
+            if (juce::isPositiveAndBelow (id - userPresetId, (int) presets.size()))
+                apply (toolbarlayout::applyUserPreset (host.layout(), presets[(std::size_t) (id - userPresetId)]));
+        }
+        else if (id > 0)
             apply (toolbarlayout::applyPreset (host.layout(), (toolbarlayout::Preset) (id - 1)));
     };
     ui::setHint (presetBox, tr ("Toolbar presets: which panels show (LYNX SHARE's own layouts)"), false);
@@ -2348,6 +2936,7 @@ EditOverlay::EditOverlay (Host h, int height) : host (std::move (h)), toolbarHei
         const auto now = host.layout();
         l.iconSize = now.iconSize;
         l.uiScale = now.uiScale;
+        l.pins = now.pins; // (round 190ss: the pinned actions are the user's)
         apply (l);
     };
     ui::setHint (resetButton, tr ("Every panel back, in the default order"));
@@ -2373,10 +2962,31 @@ void EditOverlay::setToolbarHeight (int height)
     repaint();
 }
 
+void EditOverlay::fillPresetBox()
+{
+    presetBox.clear (juce::dontSendNotification);
+    for (int p = 0; p < toolbarlayout::presetCount; ++p)
+        presetBox.addItem (tr (toolbarlayout::presetName ((toolbarlayout::Preset) p)), p + 1);
+    const auto presets = host.userPresets ? host.userPresets() : std::vector<toolbarlayout::UserPreset>();
+    if (! presets.empty())
+    {
+        presetBox.addSectionHeading (tr ("User presets"));
+        for (int i = 0; i < (int) presets.size(); ++i)
+            presetBox.addItem (juce::String::fromUTF8 (presets[(std::size_t) i].name.c_str()), userPresetId + i);
+    }
+    const auto layout = host.layout();
+    if (const auto mine = toolbarlayout::matchingUserPreset (presets, layout); mine >= 0)
+        presetBox.setSelectedId (userPresetId + mine, juce::dontSendNotification);
+    else
+    {
+        const auto p = toolbarlayout::matchingPreset (layout);
+        presetBox.setSelectedId (p < toolbarlayout::presetCount ? p + 1 : 0, juce::dontSendNotification);
+    }
+}
+
 void EditOverlay::layoutChanged()
 {
-    const auto p = toolbarlayout::matchingPreset (host.layout());
-    presetBox.setSelectedId (p < toolbarlayout::presetCount ? p + 1 : 0, juce::dontSendNotification);
+    fillPresetBox();
     repaint();
 }
 
@@ -2443,6 +3053,29 @@ int EditOverlay::dropX() const
     if (before >= toolbarlayout::groupCount)
         return lastRight >= 0 ? lastRight + 4 : host.fixedArea().getRight() + 8;
     return panels[(std::size_t) before].getX() - 5;
+}
+
+int EditOverlay::gripX (int target) const
+{
+    if (target == toolbarlayout::groupCount)
+    {
+        const auto fixed = host.fixedArea();
+        return fixed.isEmpty() || host.hintWidth == nullptr ? -1 : fixed.getRight() - 4;
+    }
+    if (! juce::isPositiveAndBelow (target, toolbarlayout::groupCount) || ! toolbarlayout::resizable ((toolbarlayout::Group) target))
+        return -1;
+    const auto r = host.panels()[(std::size_t) target];
+    return r.isEmpty() ? -1 : r.getRight() - 5;
+}
+
+int EditOverlay::gripAt (juce::Point<int> p) const
+{
+    if (p.y < 0 || p.y >= toolbarHeight)
+        return -1;
+    for (int t = 0; t <= toolbarlayout::groupCount; ++t)
+        if (const auto x = gripX (t); x >= 0 && std::abs (p.x - x) <= 4)
+            return t;
+    return -1;
 }
 
 void EditOverlay::apply (toolbarlayout::Layout layout)
@@ -2540,6 +3173,16 @@ void EditOverlay::paint (juce::Graphics& g)
         g.drawText (name, tab, juce::Justification::centred, true);
     }
 
+    // round 190ss: the grips of the panels that can be made wider or narrower (FL: a resize cursor on their right edge)
+    for (int t = 0; t <= toolbarlayout::groupCount; ++t)
+        if (const auto x = gripX (t); x >= 0)
+        {
+            const auto hot = hoverGrip == t || resizeTarget == t;
+            const auto bar = juce::Rectangle<float> ((float) x - 1.5f, (float) toolbarHeight * 0.3f, 3.0f, (float) toolbarHeight * 0.4f);
+            g.setColour (hot ? colour::accent : colour::textSecondary.withAlpha (0.7f));
+            g.fillRoundedRectangle (hot ? bar.expanded (1.0f, 2.0f) : bar, 1.5f);
+        }
+
     // where a dragged panel lands
     if (const auto x = dropX(); x >= 0)
     {
@@ -2577,7 +3220,7 @@ void EditOverlay::paint (juce::Graphics& g)
         icons::draw (g, groupIcon (group), inner.removeFromTop (18.0f).withSizeKeepingCentre (18.0f, 18.0f), iconColour);
         g.setFont (font (type::caption - 1.0f));
         g.setColour (shown ? colour::textDisabled : colour::textPrimary);
-        g.drawFittedText (tr (toolbarlayout::groupName (group)), inner.toNearestInt(), juce::Justification::centred, 2, 0.85f);
+        g.drawFittedText (tr (toolbarlayout::groupName (group)), inner.toNearestInt(), juce::Justification::centred, 2, 1.0f);
         if (shown) // a tick: it is on the toolbar
         {
             g.setColour (colour::ledOn.withAlpha (0.8f));
@@ -2595,11 +3238,14 @@ void EditOverlay::paint (juce::Graphics& g)
 
 void EditOverlay::mouseMove (const juce::MouseEvent& e)
 {
-    const auto p = panelAt (e.getPosition()), c = chipAt (e.getPosition());
-    if (p != hoverPanel || c != hoverChip)
+    const auto grip = gripAt (e.getPosition());
+    const auto p = grip >= 0 ? -1 : panelAt (e.getPosition()), c = chipAt (e.getPosition());
+    setMouseCursor (grip >= 0 ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+    if (p != hoverPanel || c != hoverChip || grip != hoverGrip)
     {
         hoverPanel = p;
         hoverChip = c;
+        hoverGrip = grip;
         repaint();
     }
 }
@@ -2612,6 +3258,15 @@ void EditOverlay::mouseExit (const juce::MouseEvent&)
 
 void EditOverlay::mouseDown (const juce::MouseEvent& e)
 {
+    // round 190ss: a press on a grip resizes its panel
+    if (const auto grip = gripAt (e.getPosition()); grip >= 0 && e.mods.isLeftButtonDown())
+    {
+        resizeTarget = grip;
+        resizeStart = grip == toolbarlayout::groupCount ? host.hintWidth() : host.panels()[(std::size_t) grip].getWidth() - 10;
+        pressedGroup = -1;
+        dragging = false;
+        return;
+    }
     dragging = false;
     pressedGroup = panelAt (e.getPosition());
     pressedInTray = false;
@@ -2630,6 +3285,19 @@ void EditOverlay::mouseDown (const juce::MouseEvent& e)
 
 void EditOverlay::mouseDrag (const juce::MouseEvent& e)
 {
+    if (resizeTarget >= 0) // (round 190ss) live, as FL's edit mode
+    {
+        auto layout = host.layout();
+        const auto w = juce::jlimit (40, toolbarlayout::maxPanelWidth, resizeStart + e.getDistanceFromDragStartX());
+        if (resizeTarget == toolbarlayout::groupCount)
+            layout.hintWidth = w;
+        else
+            layout.setWidth ((toolbarlayout::Group) resizeTarget, w);
+        apply (layout);
+        ui::postHint ({ tr ("Panel width"), juce::String (w) + " px", false, false }, 1500);
+        repaint();
+        return;
+    }
     if (pressedGroup < 0 || ! e.mods.isLeftButtonDown())
         return;
 
@@ -2664,6 +3332,12 @@ void EditOverlay::mouseDrag (const juce::MouseEvent& e)
 
 void EditOverlay::mouseUp (const juce::MouseEvent& e)
 {
+    if (resizeTarget >= 0)
+    {
+        resizeTarget = -1;
+        repaint();
+        return;
+    }
     if (! dragging || pressedGroup < 0)
     {
         pressedGroup = -1;
@@ -2704,6 +3378,17 @@ void EditOverlay::mouseUp (const juce::MouseEvent& e)
 
 void EditOverlay::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (const auto grip = gripAt (e.getPosition()); grip >= 0) // round 190ss: the panel's own width again (Auto)
+    {
+        auto layout = host.layout();
+        if (grip == toolbarlayout::groupCount)
+            layout.hintWidth = 0;
+        else
+            layout.setWidth ((toolbarlayout::Group) grip, 0);
+        resizeTarget = -1;
+        apply (layout);
+        return;
+    }
     if (const auto c = chipAt (e.getPosition()); c >= 0)
     {
         auto layout = host.layout();
@@ -2727,6 +3412,16 @@ ui::Hint EditOverlay::hintAt (juce::Point<int> p)
 {
     ui::Hint h;
     h.hasMenu = true;
+    if (const auto grip = gripAt (p); grip >= 0) // round 190ss
+    {
+        const auto layout = host.layout();
+        const auto set = grip == toolbarlayout::groupCount ? layout.hintWidth : layout.widthOf ((toolbarlayout::Group) grip);
+        h.text = (grip == toolbarlayout::groupCount ? tr ("Hint bar") : tr (toolbarlayout::groupName ((toolbarlayout::Group) grip))) + ": "
+                 + tr ("[LMB] drag to set its width  [2xLMB] its own width (Auto)");
+        h.value = set > 0 ? juce::String (set) + " px" : tr ("Auto");
+        h.hasMenu = false;
+        return h;
+    }
     if (const auto panel = panelAt (p); panel >= 0)
     {
         h.text = tr (toolbarlayout::groupName ((toolbarlayout::Group) panel)) + ": "
@@ -2970,7 +3665,7 @@ void SaveStatus::paint (juce::Graphics& g)
     content.removeFromLeft (6.0f);
     g.setFont (font (type::small));
     g.setColour (state == SaveState::fresh ? colour::textSecondary : colour::textPrimary);
-    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
 }
 
 void SaveStatus::mouseUp (const juce::MouseEvent& e)
@@ -2981,7 +3676,7 @@ void SaveStatus::mouseUp (const juce::MouseEvent& e)
 
 ui::Hint SaveStatus::hintAt (juce::Point<int>)
 {
-    return { tr ("LYNX backs your work up by itself. Click to save the project (Ctrl+S)"), {}, false, false };
+    return { trKeys ("LYNX backs your work up by itself. Click to save the project ({0})", { ui::keytext::action ("file.save") }), {}, false, false };
 }
 } // namespace lynx::toolbar
 
@@ -3057,3 +3752,362 @@ std::int64_t lynx::toolbar::PerformanceMeter::processMemoryBytes()
     return 0;
 #endif
 }
+
+// --- round 190ss (#306): the working time panel ----------------------------------------------------------------------
+namespace lynx::toolbar
+{
+juce::String WorkTimePanel::format (double seconds)
+{
+    const auto s = (long long) juce::jmax (0.0, seconds);
+    return juce::String (s / 3600) + ":" + juce::String ((s / 60) % 60).paddedLeft ('0', 2) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+}
+
+void WorkTimePanel::update()
+{
+    const auto t = format (totalSeconds != nullptr ? totalSeconds() : 0.0);
+    const auto s = format (sessionSeconds != nullptr ? sessionSeconds() : 0.0);
+    if (t != total || s != session)
+    {
+        total = t;
+        session = s;
+        repaint();
+    }
+}
+
+void WorkTimePanel::visibilityChanged()
+{
+    // one tick a second, only while it is on the screen (round 190ss: nothing costs paint when the panel is hidden)
+    if (isShowing())
+    {
+        update();
+        if (! isTimerRunning())
+            startTimer (1000);
+    }
+    else
+        stopTimer();
+}
+
+void WorkTimePanel::paint (juce::Graphics& g)
+{
+    using namespace theme;
+    if (total.isEmpty()) // (painted before its first tick: off screen, a picture)
+    {
+        total = format (totalSeconds != nullptr ? totalSeconds() : 0.0);
+        session = format (sessionSeconds != nullptr ? sessionSeconds() : 0.0);
+    }
+    const auto area = getLocalBounds();
+    g.setColour (colour::bg1);
+    g.fillRoundedRectangle (area.toFloat(), radius::md);
+    auto r = area.reduced (6, 2);
+    const auto twoRows = r.getHeight() >= 40;
+    if (twoRows)
+    {
+        g.setColour (colour::textSecondary);
+        g.setFont (font (type::caption - 2.0f, true));
+        g.drawText (tr ("WORKING TIME"), r.removeFromTop (12), juce::Justification::centredLeft, true);
+    }
+    const auto bottom = twoRows ? r.removeFromBottom (12) : juce::Rectangle<int>();
+    g.setColour (colour::textPrimary);
+    auto readout = monoFont (juce::jmin (20.0f, (float) r.getHeight() * 0.8f));
+    for (int i = 0; i < 8 && textcache::stringWidth (readout, total) > (float) r.getWidth(); ++i)
+        readout = readout.withHeight (readout.getHeight() * 0.9f);
+    g.setFont (readout);
+    g.drawText (total, r, twoRows ? juce::Justification::centredLeft : juce::Justification::centred, false);
+    if (twoRows)
+    {
+        g.setColour (colour::textSecondary);
+        g.setFont (font (type::caption - 2.0f));
+        g.drawText (tr ("since save {0}", { session }), bottom, juce::Justification::centredLeft, true);
+    }
+}
+
+void WorkTimePanel::mouseDown (const juce::MouseEvent&)
+{
+    if (onMenu != nullptr)
+        onMenu();
+}
+
+ui::Hint WorkTimePanel::hintAt (juce::Point<int>)
+{
+    return { tr ("Working time: how long this project has been open, summed over its saves (Project info)  [LMB] [RMB] menu"),
+             tr ("{0} (since the last save {1})", { total, session }), false, true };
+}
+
+// --- round 190ss (#352): the pinned actions ----------------------------------------------------------------------------
+void PinnedBar::setPins (const std::vector<toolbarlayout::Pin>& pins)
+{
+    juce::StringArray n, i;
+    for (const auto& p : pins)
+    {
+        n.add (juce::String::fromUTF8 (p.name.c_str()));
+        i.add (juce::String::fromUTF8 (p.id.c_str()));
+    }
+    if (n == names && i == ids)
+        return;
+    names = n;
+    ids = i;
+    states.assign ((std::size_t) names.size(), {});
+    hover = pressed = -1;
+    layoutChips();
+    repaint();
+    if (onWantStates != nullptr && isShowing())
+        onWantStates();
+}
+
+void PinnedBar::setRows (int r)
+{
+    if (r == rows)
+        return;
+    rows = juce::jlimit (1, 2, r);
+    layoutChips();
+    repaint();
+}
+
+void PinnedBar::setStates (std::vector<State> s)
+{
+    s.resize ((std::size_t) names.size());
+    bool same = s.size() == states.size();
+    for (std::size_t i = 0; same && i < s.size(); ++i)
+        same = s[i].enabled == states[i].enabled && s[i].lit == states[i].lit;
+    states = std::move (s);
+    if (! same)
+        repaint();
+}
+
+static juce::Font chipFont() { return theme::font (theme::type::small); }
+
+static int chipWidth (const juce::String& name)
+{
+    return juce::jlimit (36, 220, juce::roundToInt (textcache::stringWidth (chipFont(), name)) + 18);
+}
+
+int PinnedBar::idealWidth (int) const
+{
+    const auto lead = rows == 1 && caption ? 64 : 0; // (the row's "PINNED" caption)
+    if (rows == 1)
+    {
+        auto w = lead;
+        for (const auto& n : names)
+            w += chipWidth (n) + 6;
+        return names.isEmpty() ? 120 : w;
+    }
+    // two rows: the chips in order, top, bottom, top...
+    int top = 0, bottom = 0;
+    for (int i = 0; i < names.size(); ++i)
+        (i % 2 == 0 ? top : bottom) += chipWidth (names[i]) + 4;
+    return names.isEmpty() ? 120 : juce::jmax (60, juce::jmax (top, bottom));
+}
+
+void PinnedBar::resized() { layoutChips(); }
+
+void PinnedBar::layoutChips()
+{
+    chips.clear();
+    moreChip = {};
+    firstCut = -1;
+    const auto h = rows == 1 ? juce::jmin (24, getHeight() - 4) : juce::jmax (12, (getHeight() - 6) / 2);
+    const auto lead = rows == 1 && caption ? 64 : 0;
+    int x = lead, x2 = 0;
+    for (int i = 0; i < names.size(); ++i)
+    {
+        // (a chip is never wider than the panel: a long name is squeezed or cut, so a panel never shows only a » chip)
+        const auto w = juce::jmin (chipWidth (names[i]), juce::jmax (36, getWidth() - lead - (names.size() > 1 ? 30 : 0)));
+        if (rows == 1)
+        {
+            chips.push_back ({ x, (getHeight() - h) / 2, w, h });
+            x += w + 6;
+        }
+        else
+        {
+            auto& at = i % 2 == 0 ? x : x2;
+            chips.push_back ({ at, i % 2 == 0 ? 2 : 4 + h, w, h });
+            at += w + 4;
+        }
+    }
+    // the chips that do not fit go into a "»" chip's menu at the right end (nothing hidden silently, as the toolbar's »)
+    constexpr int moreWidth = 26;
+    for (std::size_t i = 0; i < chips.size(); ++i)
+        if (chips[i].getRight() > getWidth() - (i + 1 < chips.size() ? moreWidth + 4 : 0))
+        {
+            firstCut = (int) i;
+            break;
+        }
+    if (firstCut >= 0)
+    {
+        const auto& last = chips[(std::size_t) firstCut];
+        moreChip = { juce::jmin (last.getX(), getWidth() - moreWidth), last.getY(), moreWidth, last.getHeight() };
+        if (rows == 2 && firstCut + 1 < (int) chips.size()) // (a two-row panel: the » on the row that ran out)
+            moreChip.setX (getWidth() - moreWidth);
+    }
+}
+
+juce::Rectangle<int> PinnedBar::chipBounds (int index) const
+{
+    return juce::isPositiveAndBelow (index, (int) chips.size()) && (firstCut < 0 || index < firstCut) ? chips[(std::size_t) index] : juce::Rectangle<int>();
+}
+
+int PinnedBar::chipAt (juce::Point<int> p) const
+{
+    for (std::size_t i = 0; i < chips.size(); ++i)
+        if (chips[i].contains (p) && (firstCut < 0 || (int) i < firstCut))
+            return (int) i;
+    return -1;
+}
+
+void PinnedBar::paint (juce::Graphics& g)
+{
+    using namespace theme;
+    if (rows == 1 && caption)
+    {
+        if (framed) // the Grouped look: the row is one more raised frame
+        {
+            g.setColour (colour::bg4.withAlpha (0.45f));
+            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (2.0f, 1.0f), radius::md);
+            g.setColour (colour::borderStrong);
+            g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (2.5f, 1.5f), radius::md, 1.0f);
+        }
+        g.setColour (colour::textSecondary);
+        g.setFont (font (type::caption - 1.0f, true));
+        g.drawText (tr ("PINNED"), juce::Rectangle<int> (10, 0, 52, getHeight()), juce::Justification::centredLeft, true);
+    }
+    g.setFont (chipFont());
+    if (names.isEmpty()) // (the panel shown with nothing pinned yet: how to pin)
+    {
+        g.setColour (colour::textSecondary);
+        g.drawFittedText (tr ("Pin actions from the command palette"), getLocalBounds().reduced (4, 2), juce::Justification::centred, 2, 1.0f);
+        return;
+    }
+    for (std::size_t i = 0; i < chips.size(); ++i)
+    {
+        const auto r = chips[i];
+        if (firstCut >= 0 && (int) i >= firstCut)
+        {
+            // the "»" chip: what did not fit
+            g.setColour (hover == -2 ? colour::bg5 : colour::bg3);
+            g.fillRoundedRectangle (moreChip.toFloat().reduced (0.5f), radius::sm);
+            g.setColour (colour::borderStrong);
+            g.drawRoundedRectangle (moreChip.toFloat().reduced (0.5f), radius::sm, 1.0f);
+            icons::draw (g, Icon::overflow, moreChip.toFloat().withSizeKeepingCentre (14.0f, 14.0f), colour::textSecondary);
+            break;
+        }
+        const auto st = i < states.size() ? states[i] : State {};
+        const auto under = (int) i == hover && st.enabled;
+        auto box = r.toFloat().reduced (0.5f);
+        if (dragging && (int) i == pressed)
+            box = box.translated (0.0f, 1.0f);
+        g.setColour (st.lit ? colour::accentMuted : (under ? colour::bg5 : colour::bg3));
+        g.fillRoundedRectangle (box, radius::sm);
+        g.setColour (st.lit ? colour::accent : colour::borderStrong);
+        g.drawRoundedRectangle (box, radius::sm, 1.0f);
+        g.setColour (! st.enabled ? colour::textDisabled : st.lit || under ? colour::textPrimary : colour::textPrimary.withAlpha (0.88f));
+        g.drawFittedText (names[(int) i], r.reduced (8, 0), juce::Justification::centred, 1, 1.0f);
+    }
+    if (dragging && dragTo >= 0 && dragTo <= (int) chips.size() && ! chips.empty())
+    {
+        const auto x = dragTo < (int) chips.size() ? chips[(std::size_t) dragTo].getX() - 3 : chips.back().getRight() + 3;
+        g.setColour (colour::accent);
+        g.fillRect (x - 1, 2, 2, getHeight() - 4);
+    }
+}
+
+void PinnedBar::mouseEnter (const juce::MouseEvent& e)
+{
+    if (onWantStates != nullptr)
+        onWantStates();
+    mouseMove (e);
+}
+
+void PinnedBar::mouseMove (const juce::MouseEvent& e)
+{
+    if (const auto at = moreChip.contains (e.getPosition()) ? -2 : chipAt (e.getPosition()); at != hover)
+    {
+        hover = at;
+        repaint();
+    }
+}
+
+void PinnedBar::mouseExit (const juce::MouseEvent&)
+{
+    if (hover >= 0)
+    {
+        hover = -1;
+        repaint();
+    }
+}
+
+void PinnedBar::mouseDown (const juce::MouseEvent& e)
+{
+    if (moreChip.contains (e.getPosition()))
+    {
+        if (onMore != nullptr)
+            onMore (firstCut);
+        return;
+    }
+    const auto at = chipAt (e.getPosition());
+    if (e.mods.isPopupMenu())
+    {
+        if (at >= 0 && onMenu != nullptr)
+            onMenu (at);
+        else if (at < 0 && onBarMenu != nullptr)
+            onBarMenu();
+        return;
+    }
+    pressed = at;
+    dragging = false;
+    dragTo = -1;
+}
+
+void PinnedBar::mouseDrag (const juce::MouseEvent& e)
+{
+    if (pressed < 0 || (! dragging && e.getDistanceFromDragStart() < 5))
+        return;
+    dragging = true;
+    int to = (int) chips.size();
+    for (std::size_t i = 0; i < chips.size(); ++i)
+        if (e.x < chips[i].getCentreX())
+        {
+            to = (int) i;
+            break;
+        }
+    if (to != dragTo)
+    {
+        dragTo = to;
+        repaint();
+    }
+}
+
+void PinnedBar::mouseUp (const juce::MouseEvent& e)
+{
+    const auto from = pressed;
+    pressed = -1;
+    if (dragging)
+    {
+        dragging = false;
+        const auto to = dragTo;
+        dragTo = -1;
+        repaint();
+        if (onMove != nullptr && to >= 0 && to != from && to != from + 1)
+            onMove (from, to > from ? to - 1 : to);
+        return;
+    }
+    if (from >= 0 && from == chipAt (e.getPosition()) && ! e.mods.isPopupMenu() && onRun != nullptr)
+    {
+        if (juce::isPositiveAndBelow (from, (int) states.size()) && ! states[(std::size_t) from].enabled)
+            return;
+        onRun (from);
+    }
+}
+
+ui::Hint PinnedBar::hintAt (juce::Point<int> p)
+{
+    if (moreChip.contains (p))
+        return { tr ("More pinned actions: the ones this row has no room for"), {}, false, true };
+    const auto at = chipAt (p);
+    if (at < 0)
+        return { tr ("Pinned actions: right-click a row of the command palette › Pin to toolbar to add one  [RMB] pinned actions menu"), {}, false, true };
+    const auto st = juce::isPositiveAndBelow (at, (int) states.size()) ? states[(std::size_t) at] : State {};
+    if (! st.enabled)
+        return { tr ("{0}: can't run now", { names[at] }) + (st.why.isNotEmpty() ? " (" + st.why + ")" : juce::String()), {}, false, true };
+    return { tr ("Pinned: {0}  [LMB] run  drag to move  [RMB] rename, unpin", { names[at] }), st.lit ? tr ("on") : juce::String(), false, true };
+}
+} // namespace lynx::toolbar

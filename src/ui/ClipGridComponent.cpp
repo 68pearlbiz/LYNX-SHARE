@@ -81,6 +81,8 @@ bool sceneFieldsOn = false;
 // Live's two scene-launch preferences in the Main track menu (round 190ld, Live 12.4 shots/ref/live-scene-menu-queued.png):
 // "Select Next Scene on Launch" (on, as LYNX always did) and "Trigger Recording on Launch" (details DL-36; off)
 bool selectNextOnLaunch = true, recordOnSceneLaunch = false;
+// round 190ta: Live's clip menu preference "Select on Launch" (on, as LYNX always did)
+bool selectOnLaunch = true;
 // round 190em: Live 12.4.16's launch triangle of a scene without its own tempo / signature (190ei shot: #1E1E1E)
 const juce::Colour liveSceneTriangle { 0xff1e1e1e };
 // round 190ig (CL-11, CL-12): a waiting launch in Live pulses: its triangle (a waiting stop: the track's stop square)
@@ -159,7 +161,6 @@ class ClipGridComponent final : public juce::Component,
                                 public mapmode::SpotSource,
                                 public juce::DragAndDropTarget,
                                 public juce::FileDragAndDropTarget,
-                                private juce::Timer,
                                 private juce::ComponentMovementWatcher
 {
 public:
@@ -482,6 +483,7 @@ public:
     {
         grabKeyboardFocus();
         dragTrack = dragScene = -1;
+        clipDragStarted = false; // (round 190td)
         if (! buttonRow && stopAllBox().expanded (3).contains (e.getPosition()) && e.mods.isLeftButtonDown()) // (round 190iv)
         {
             stopAllDown = true;
@@ -588,13 +590,20 @@ public:
             notify (GridPick::select);
             return;
         }
-        clearRange();
-        sceneSelected = titleSelected = false;
-        selectedTrack = hit.track;
-        selectedScene = hit.scene;
-        repaint();
-        notify (GridPick::select);
+        // round 190ta (the 0.1.33 REA gap-hunt; Live 12's clip menu "Select on Launch (Pref)", details2_190ld capture A4): with
+        // it off, a press on a clip's launch button leaves the selection (and the Clip View) where it is
         const auto* grid = gridOf();
+        const auto keepSelection = ! selectOnLaunch && grid != nullptr && e.x - columnX (hit.track) < launchZone
+                                   && launcher::clipAt (*grid, hit.track, hit.scene) != nullptr;
+        if (! keepSelection)
+        {
+            clearRange();
+            sceneSelected = titleSelected = false;
+            selectedTrack = hit.track;
+            selectedScene = hit.scene;
+            repaint();
+            notify (GridPick::select);
+        }
         if (grid == nullptr)
             return;
         const auto filled = launcher::clipAt (*grid, hit.track, hit.scene) != nullptr;
@@ -664,7 +673,18 @@ public:
             }
             return;
         }
-        if (dragTrack < 0 || e.getDistanceFromDragStart() < 5)
+        if (dragGhost != nullptr && juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::escapeKey))
+        {
+            cancelClipDrag(); // (round 190td, item 73: Live's Esc ends the drag; polled too, the ghost may hold the focus)
+            return;
+        }
+        if (clipDragStarted && dragGhost == nullptr) // (the drag ended under the held button, by Esc: no second one)
+        {
+            dragTrack = dragScene = -1;
+            return;
+        }
+        // round 190tb (capture 190tb L3, Live 12.4): a clip's drag starts at 4 px (1-3 px leave it selected)
+        if (dragTrack < 0 || e.getDistanceFromDragStart() < 4)
             return;
         auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this);
         if (container == nullptr || container->isDragAndDropActive())
@@ -681,6 +701,32 @@ public:
         container->startDragging (juce::String (gridDragDescription) + "|" + juce::String (dragTrack) + "|" + juce::String (dragScene)
                                       + "|" + juce::String::toHexString ((juce::int64) (held ? held->clip.uid : 0)),
                                   this, juce::ScaledImage (createComponentSnapshot (cell)), false);
+        // round 190td (item 73): the ghost JUCE just added to the container (its last child), to end the drag on Esc
+        dragGhost = nullptr;
+        clipDragStarted = true;
+        if (auto* owner = dynamic_cast<juce::Component*> (container); owner != nullptr && container->isDragAndDropActive()
+                                                                       && owner->getNumChildComponents() > 0)
+            if (auto* ghost = owner->getChildComponent (owner->getNumChildComponents() - 1); ghost != nullptr && ghost != this
+                                                                                             && ! ghost->isParentOf (this))
+                dragGhost = ghost;
+    }
+
+    // Round 190td (QUEUE 0.1.33 item 73, Live 12.4 capture L3 of round 190tb): Esc while a clip is dragged ends the drag at
+    // once: the ghost goes, the clip stays where it was and no undo step is made. JUCE's own drag image does it when it has
+    // the keyboard focus (DragImageComponent::keyPressed); this does the same when the grid or the poll sees the Esc.
+    bool clipDragActive() const noexcept { return dragGhost != nullptr; }
+    void cancelClipDrag()
+    {
+        dragTrack = dragScene = -1;
+        dragUid = 0;
+        if (auto* ghost = dragGhost.getComponent())
+        {
+            dragGhost = nullptr;
+            ghost->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)); // (JUCE: hides it, snaps it back, ends the drag)
+        }
+        stopEdgeScroll();
+        setDropCell ({ -1, -1 });
+        repaint();
     }
 
     // --- drops: a clip of the grid, a pattern or a file from the Browser, files from outside (round 190bv) ---
@@ -878,6 +924,8 @@ public:
 
     void mouseUp (const juce::MouseEvent&) override
     {
+        dragGhost = nullptr; // (round 190td: the drag ended)
+        clipDragStarted = false;
         stopEdgeScroll(); // (round 190qe)
         if (stopAllDown) // (round 190iv)
         {
@@ -980,6 +1028,11 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        if (key == juce::KeyPress::escapeKey && clipDragActive()) // (round 190td, item 73)
+        {
+            cancelClipDrag();
+            return true;
+        }
         const auto* grid = gridOf();
         if (grid == nullptr)
             return false;
@@ -1372,6 +1425,8 @@ public:
     int selectedTrack = 0, selectedScene = 0;
     int pressedTrack = -1, pressedScene = -1;
     int dragTrack = -1, dragScene = -1; // the clip a drag would take
+    juce::Component::SafePointer<juce::Component> dragGhost; // (round 190td) JUCE's drag image while a clip is dragged
+    bool clipDragStarted = false;                            // (round 190td) this press started a clip drag
     std::uint64_t dragUid = 0;          // (round 190rw) its uid at the press
     int dropTrack = -1, dropScene = -1; // the slot a drag is over
     int deviceDropTrack = -1;           // round 190dr: the track a dragged device is over
@@ -2827,6 +2882,13 @@ public:
             addEditInTracker (menu, track, scene);
             menu.addItem (tr ("Paste") + "\tCtrl+V", canPaste(), false, [this, track, scene] { pasteSlot (track, scene); });
             menu.addSeparator();
+            // round 190ta: Live's last clip menu item, "Select on Launch (Pref)" (details2_190ld capture A4)
+            menu.addItem (tr ("Select on Launch (Pref)"), true, selectOnLaunch, [this] {
+                selectOnLaunch = ! selectOnLaunch;
+                if (onSceneFieldsChanged != nullptr)
+                    onSceneFieldsChanged(); // (saved with the UI settings)
+            });
+            menu.addSeparator();
             addGridOptions (menu);
             return menu;
         }
@@ -3689,8 +3751,8 @@ private:
         }
     }
 
-    // Only while the grid is on screen
-    void timerCallback() override
+    // Only while the grid is on screen (round 190sz: one step of gridFrames)
+    void timerCallback()
     {
         syncControls();
         syncMixer();
@@ -4018,12 +4080,17 @@ private:
     void componentMovedOrResized (bool, bool) override {}
     void componentPeerChanged() override { updateTimer(); }
     void componentVisibilityChanged() override { updateTimer(); }
+    // Round 190sz (QUEUE item 29): the grid's step (timerCallback) runs at the display's refresh while the song plays, a
+    // session records or a scene waits (ui/FrameTicker.h, as the Playlist's playhead and the meters), and at the tickers'
+    // shared idle poll otherwise. It was a fixed 30 Hz timer: 31 frames a second while playing (round 190ry).
+    ui::FrameTicker gridFrames { *this, [this] (double) {
+                                    timerCallback();
+                                    return engine.getTransport().playing.load() || engine.isSessionRecording() || queuedScene >= 0;
+                                } };
     void updateTimer()
     {
         if (isShowing())
-            startTimerHz (30);
-        else
-            stopTimer();
+            gridFrames.wake();
     }
     using juce::ComponentMovementWatcher::componentVisibilityChanged;
 };
@@ -4241,6 +4308,7 @@ bool& clipGridSceneTempoShown()
 }
 
 bool& clipGridSelectNextOnLaunch() { return selectNextOnLaunch; }
+bool& clipGridSelectOnLaunch() { return selectOnLaunch; } // round 190ta
 bool& clipGridRecordOnSceneLaunch() { return recordOnSceneLaunch; }
 
 void refreshClipGrid (juce::Component& grid)

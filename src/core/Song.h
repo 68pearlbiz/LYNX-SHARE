@@ -19,6 +19,7 @@
 
 #include "core/Adr.h"
 #include "core/AraLink.h"
+#include "core/CowVector.h" // round 190sp: the undo history shares the big containers
 #include "core/MidiGenerateOptions.h"
 #include "core/NoteCurves.h"
 #include "core/VideoTrack.h"
@@ -252,7 +253,7 @@ struct PluginRef
 {
     std::string id;    // unique plugin identifier (JUCE's format-name-hash)
     std::string name;  // to display even when the plugin is not installed
-    std::string state; // plugin state in base64 (what the plugin returns when saving)
+    CowString state;   // plugin state in base64 (what the plugin returns when saving); round 190sz: shared with the undo history until changed (core/CowVector.h)
     ForeignPlugin foreign; // FL import not yet resolved (format == none: nothing pending)
     // FL wrapper processing options (REA_rodada118 Part B), saved with the project:
     bool fixedBuffers = false;    // "Use fixed size buffers": constant 2 ms blocks (flFixedBlockSize), + that latency
@@ -834,7 +835,7 @@ struct PatchParam
 
 struct PatcherDoc
 {
-    std::vector<PatchNode> nodes;
+    CowVector<PatchNode> nodes; // (round 190sp: shared with the undo history until changed, core/CowVector.h)
     std::vector<PatchWire> wires;
     std::vector<PatchParam> published; // [Patcher parameter]
     float inputX = 30.0f, inputY = 150.0f, outputX = 560.0f, outputY = 150.0f; // the host nodes in the editor
@@ -1062,7 +1063,7 @@ struct ChannelDef
     std::vector<std::uint8_t> controllerState; // instrument == controller: FL Envelope Controller state
     std::vector<float> modelParams; // instrument == sakura / drumpad / boobass / drumsynth / harmless: FL's raw state parameters
                                     // instrument == minisynth: { 1 } = FL Studio Mobile's build of the engine (core/MiniSynth.h)
-    std::vector<std::uint8_t> pluginState; // instrument == sytrus / harmor / ogun / gms / morphine / fruitkick / bassdrum: the FL plugin's saved state (record 0xD5)
+    CowVector<std::uint8_t> pluginState; // instrument == sytrus / harmor / ogun / gms / morphine / fruitkick / bassdrum: the FL plugin's saved state (record 0xD5)
     // The native engine's revision for this channel (round natives190kj): a project saved before it loads with 0 and
     // plays as it did; new channels and FL imports get the current one. Harmor: 1 = resynthesis (a sample in the IMG
     // section) played as FL plays it (0: such a part plays its timbres, as LYNX did before). SimSynth: 2 = the note
@@ -1390,6 +1391,9 @@ struct EffectSlot
     // turns it on everywhere.
     bool smartDisable = true;
     PluginRef plugin;                             // used when kind == plugin
+    // FL's own name for this slot's plugin (round 190tc): a middle-click on a filled slot opens FL's "Plugin name" box (live
+    // check 190tc, raw/x0c); FL keeps it as the slot's 0xCB ("1 Fruity Parametric EQ 2" in Thief). "" = the plugin's name
+    std::string title;
     int sidechain = -1;   // mixer track whose (post-fader) output feeds the effect's detector (compressor); −1 = none
     int sidechain2 = -1;  // second side input (vocoder carrier); −1 = none
     // Extra stereo outputs sent to other inserts (round 167b, FL's Transmitter: [0] the transient part, [1] the
@@ -1397,7 +1401,7 @@ struct EffectSlot
     std::array<int, 2> sendTracks { 0, 0 };
     std::vector<EffectBranch> branches;           // used when kind == parallel
     std::vector<EffectLink> links;                // used when kind == parallel
-    std::vector<std::uint8_t> state;              // FL's raw plugin state, for exact effects built from it (vocodex, maximus)
+    CowVector<std::uint8_t> state;              // FL's raw plugin state, for exact effects built from it (vocodex, maximus)
     // The engine revision of this slot's built-in effect (round 190kz, as ChannelDef::engineRev): a project saved before
     // loads with 0 and plays exactly as before; new slots and FL imports get the current one. Maximus: 1 = its gain
     // smoothers keep their state in double precision instead of the x87 unit's (FL's own arithmetic; the same samples
@@ -1706,7 +1710,12 @@ struct MixerTrack
     // FL's "Lock/Unlock State" (Shift+click on the mute switch, round 190kn): a solo elsewhere doesn't silence this track,
     // and "Unmute all" leaves its mute as it is
     bool lockState = false;
-    std::vector<EffectSlot> effects; // up to maxEffectSlots, processed in order
+    CowVector<EffectSlot> effects; // up to maxEffectSlots, processed in order
+    // FL's per-insert effects switch (round 190to, item 96; FL .flp 0xEC flags bit 0x04, REA_rodada146 FUN_00f3d620 "effects
+    // on"; FL 2026 live check 190tm g04/g05): the strip's "Enable effect slots / view editors" icon and the Effects panel's FX
+    // button. Off, the insert's whole chain is bypassed (Song::slotActive) while every slot keeps its own on / off switch;
+    // on again restores that mix. Saved in .lynx ("effectsOff": true) only when off.
+    bool effectsOn = true;
     // The effect slot rows the insert shows (FL 2026.2; core/MixerOps.h effectRowCount): 0 = FL's 10, else 1 ..
     // maxEffectSlots (rows added with the "+" tab, or FL's "Number of effect slots on new mixer tracks"). Rows holding an
     // effect are always shown. Saved in .lynx ("slotRows") when not 0.
@@ -1805,6 +1814,8 @@ struct MixerTrack
     std::vector<int> returnSendsOn;
     // Live's Crossfade Assign (round 190kc): the crossfader fades this insert at its gain stage. Saved when not none.
     CrossfadeAssign crossfade = CrossfadeAssign::none;
+    // LYNX extra, round 190tj (issue #358, core/ItemNotes.h): the insert's notes in the Notes window. Saved ("notes").
+    std::string notes;
     bool operator== (const MixerTrack&) const = default; // (Online Sessions P2: entity comparison, round 169b)
 };
 
@@ -2032,6 +2043,9 @@ struct Marker
     // notetools::flReferenceScales() (`keyFlScale`), −1 FL's Default (the Piano roll's own scale from here), −2 Black notes (no scale)
     int keyRoot = 0;
     int keyFlScale = -2;
+    // LYNX extra, round 190tj (issue #358, core/ItemNotes.h): the marker's notes in the Notes window (Playlist markers).
+    // Saved apart ("markerNotes" of the arrangement), so an older LYNX keeps the marker.
+    std::string notes;
 
     bool isSignature() const noexcept { return numerator > 0; }
     bool operator== (const Marker&) const = default;
@@ -2040,7 +2054,7 @@ struct Marker
 struct Pattern
 {
     std::string name;
-    std::vector<Note> notes;  // sorted by start (kept by sortNotes)
+    CowVector<Note> notes;  // sorted by start (kept by sortNotes); round 190sp: shared with the undo history until changed (core/CowVector.h)
     std::int64_t lengthTicks = 0; // 0 = automatic (rounds up to bars)
     std::uint32_t colour = 0;     // 0xFFRRGGBB; 0 = automatic (by index)
     std::vector<PatternEvents> events; // event editor lanes (one per target)
@@ -2053,6 +2067,14 @@ struct Pattern
     // "Track clips" group, and goes when its last clip goes. false = every FL pattern and every pattern saved before. In
     // the padding after loopMode: Pattern keeps its size.
     bool trackClip = false;
+    // Round 190uf (Discord, sidthenugget, 0.1.32: "stretched clips don't loop properly"): `lengthTicks` is a length LYNX
+    // gave an empty clip to write into, not one the user set — a track clip the pencil drew (as long as the last clip
+    // resized on its track, round 190ne) or the Simple layout's empty 4 bars (round 190ds). It holds while the pattern has
+    // no notes; once it has some, the pattern is as long as they are (FL's automatic length, setLength() 0), so a
+    // stretched clip repeats right after them instead of after the drawn length. A length the user chooses (the Channel
+    // rack's Length, the pattern menu) clears it. Saved beside "length" ("draftLength"); false = every FL pattern and
+    // every pattern saved before. In the padding after trackClip: Pattern keeps its size.
+    bool draftLength = false;
     std::vector<ChannelLoop> channelLoops; // at most one per channel
     std::uint64_t uid = 0; // stable id (Online Sessions, round 168a)
     // FL's pattern time markers (the Piano roll's ruler; .flp 0x94 / 0x21 / 0x22 / 0xCD inside the pattern's events,
@@ -2063,10 +2085,12 @@ struct Pattern
     // starts its automation clip from the clip's start and plays it while the note is held (FL's manual, "Triggering").
     // Note::channel is the index into Song::automations, never a channel; sorted by start. Kept apart from `notes`, so
     // no channel code (steps, Piano roll, scheduler, exports) meets an automation index. Empty = every pattern as before.
-    std::vector<Note> autoNotes;
+    CowVector<Note> autoNotes; // (round 190sp: core/CowVector.h)
 
     void sortNotes(); // (autoNotes too)
     std::int64_t effectiveLength (Meter meter) const noexcept; // (no length: whole bars of the song's meter)
+    // The pattern's set length: lengthTicks, or 0 (automatic) for a draft length once the pattern has notes (round 190uf)
+    std::int64_t setLength() const noexcept { return draftLength && (! notes.empty() || ! autoNotes.empty()) ? 0 : lengthTicks; }
 
     bool hasStep (int channel, int step) const noexcept;
     // A muted note on the step counts as an empty step. Turning a step off deletes its notes, or with `muteRemoved` (FL's
@@ -2168,7 +2192,7 @@ struct Automation
 {
     std::string name;
     AutomationTarget target;
-    std::vector<AutomationPoint> points; // sorted by tick (kept by the editor)
+    CowVector<AutomationPoint> points; // sorted by tick (kept by the editor); round 190sz: shared with the undo history until changed
     AutomationLfo lfo;                   // round 177b: FL's clip LFO (off by default: no cost)
 
     // Live source (FL controller link, REA_rodada14 §7): the value comes from output `output` of the
@@ -2368,6 +2392,10 @@ struct Clip
     std::int64_t offset = 0;  // how much of the start of the pattern/audio is skipped (ticks)
     float offsetFraction = 0.0f; // audio clips: sub-tick part of `offset` (-0.5..0.5 ticks; imported FL offsets in ms)
     ClipKind kind = ClipKind::pattern;
+    // LYNX extra, round 190tj (issue #358, core/ItemNotes.h): the clip's notes in the Notes window, 1 + an index into
+    // Song::clipNotes (0 = none, as every clip saved before). Copies share the text until one is edited. In the padding
+    // after `kind`: Clip stays the same size.
+    std::uint16_t note = 0;
     int channel = -1;         // audio clips: channel (audioClip) that holds the sample
     int automation = -1;      // automation clips: index into Song::automations
     std::int64_t fadeIn = 0, fadeOut = 0; // audio clips: fades (ticks)
@@ -2379,6 +2407,10 @@ struct Clip
     float gain = 1.0f;        // audio clips: clip volume (linear; FL's gain handle: −96.1 … +36 dB, round 166e)
     float pan = 0.0f;         // audio clips: clip pan -1..1 (FL 2026's clip pan; REA round 153)
     bool muted = false;       // clip-level mute (the Mute tool); independent of the track mute
+    // FL's Playlist track menu "Show ghost notes" switched off (round 190tc, QUEUE-0.1.33 item 18; FL's
+    // ShowPatternsAsPRGhostsMenu): FL keeps it on each pattern clip of the track (.flp 0xE9 record +0x24 = 1, fl/g-off.flp),
+    // and such a clip gives the Piano roll no ghost notes (polish::clipGhostNotes). Saved ("noGhosts").
+    bool ghostsHidden = false;
     // audio clips: FL 2026's clip pitch (semitones, -12..+12; keys 7/8 of the Playlist) and clip reverse (key 9) —
     // per clip, on top of the channel's own pitch and reverse (FL: the playlist item's +0x3C / +0x48 bit 0, round 167k)
     float pitch = 0.0f;
@@ -2661,18 +2693,30 @@ struct PlaylistTrack
     // LYNX extra, round 190op (P4): "Hide track". The row (and in the Clip-launch layout its column) is left out of view
     // until "Show hidden tracks" is on; the track still plays. View only; saved ("playlistTracksHidden").
     bool hidden = false;
+    // LYNX extra, round 190so (issue #293, REAPER's "Pin tracks to top of arrange view"; core/PinnedTracks.h): the row stays
+    // in a band at the top of the Playlist while the other tracks scroll. View only; saved ("playlistTracksPinned").
+    bool pinned = false;
     // LYNX extra, round 190pe (P20): the track's versions (TrackVersion); empty = none, the track as always. With some,
     // there are at least two and versions[activeVersion] holds only its name. They belong to the arrangement with index
     // `versionArrangement` (clips are per arrangement; the lanes and the mixer are shared). Saved ("playlistTrackVersions").
     std::vector<TrackVersion> versions {};
     int activeVersion = 0;
     int versionArrangement = 0;
+    // LYNX extra, round 190tj (issue #358, core/ItemNotes.h): the track's notes in the Notes window. Saved
+    // ("playlistTrackNotes").
+    std::string notes;
     bool operator== (const PlaylistTrack&) const = default;
 };
 
 // Splits a clip at `tick` (absolute): the original keeps the start and the return value is the rest.
 // `tick` must be inside the clip.
-Clip splitClip (Clip& clip, std::int64_t tick);
+// Audio clips (issue #349, round 190sr): the original keeps its fade-in and the rest its fade-out; the two sides of the cut
+// lose the fade, its tension, shape and manual bit they had (before, both pieces kept both fades: a fade-out longer than the
+// left piece faded it over its whole length, and the right piece faded in where the cut is). `cutFade` (ticks): the
+// fade each side of the cut gets instead (cutFadeTicks).
+Clip splitClip (Clip& clip, std::int64_t tick, std::int64_t cutFade = 0);
+// Issue #349 (round 190sr): the fade a cut gives each of its sides at `bpm` (ticks)
+std::int64_t cutFadeTicks (double bpm) noexcept;
 
 // A Playlist arrangement (FL allows several per project).
 // A bar on the ruler: where it starts, how many beats (quarter notes) it has and its number (1, 2, ...).
@@ -2741,7 +2785,7 @@ struct SongChord
 struct Arrangement
 {
     std::string name;
-    std::vector<Clip> clips;               // empty for the current arrangement: its clips live in Song::playlist
+    CowVector<Clip> clips;               // empty for the current arrangement: its clips live in Song::playlist (round 190sz: shared with the undo history)
     std::int64_t loopStart = 0, loopEnd = 0;
     std::vector<Marker> markers;           // sorted by tick (stay here even for the current arrangement)
     std::uint64_t uid = 0;                 // stable id (Online Sessions, round 168a)
@@ -3033,6 +3077,12 @@ struct Song
 {
     double bpm = 130.0;
     int beatsPerBar = 4; // the meter's numerator
+    // Round 190tk (owner decision: imported FL projects only; docs/analise/REA_rodada190tk.md): FL's automation timing. FL hands
+    // an automation clip's value to its target once per tick of the project's PPQ, at the tick's first sample, and the
+    // value it hands is the clip's value at the END of that tick (the clip's cursor moves one tick, then it is read). 0 =
+    // LYNX's own timing (the value at each piece's start, a piece of at most 128 samples); > 0 = FL's, on ticks of this
+    // PPQ (an imported .flp: its file's PPQ; saved as "flAutomationPpq").
+    int flAutomationPpq = 0;
     // round 190fg: the meter's denominator (a beat is a 1/beatUnit note; Meter). 4 in every project before 0.1.28;
     // saved only when it is not 4. A launched scene with its own "n / d" sets both.
     int beatUnit = 4;
@@ -3057,11 +3107,11 @@ struct Song
     std::string projectId;
     std::uint64_t nextUid = 0;
     SessionInfo session;
-    std::vector<ChannelDef> channels;
+    CowVector<ChannelDef> channels; // (round 190sz: shared with the undo history until changed, core/CowVector.h)
     std::vector<Pattern> patterns;
     int currentPattern = 0;
 
-    std::vector<Clip> playlist;
+    CowVector<Clip> playlist; // (round 190sp: shared with the undo history until changed, core/CowVector.h)
     // FL's legacy Pattern Blocks (round 170f, issue #60): the per-project option (Playlist menu "Pattern blocks") and the
     // current arrangement's blocks, sorted by pattern then start (core/PatternBlocks.h). They play only while it is on.
     bool patternBlocksOn = false;
@@ -3122,13 +3172,33 @@ struct Song
     template <typename Fn>
     void forEachClipList (Fn&& fn)
     {
-        fn (playlist);
+        fn (playlist.edit());
+        forEachStoredClipList (fn);
+    }
+    // Round 190sp: the clip lists other than the Playlist's (whose buffer the undo history may share: a pass that only
+    // reads it should read it through `std::as_const`, core/CowVector.h)
+    template <typename Fn>
+    void forEachStoredClipList (Fn&& fn)
+    {
         for (std::size_t i = 0; i < arrangements.size(); ++i)
             if ((int) i != currentArrangement)
-                fn (arrangements[i].clips);
+                fn (arrangements[i].clips.edit()); // (round 190sz: shared with the history too; ClipOps' crossfade pass reads it first)
         if (clipGrid)
             fn (clipGrid->clips);
         for (auto& t : playlistTracks) // (round 190pe: the stored clips of the versions that are not active)
+            for (std::size_t v = 0; v < t.versions.size(); ++v)
+                if ((int) v != t.activeVersion)
+                    fn (t.versions[v].clips);
+    }
+    template <typename Fn>
+    void forEachStoredClipList (Fn&& fn) const // (round 190sz: a pass that only reads them)
+    {
+        for (std::size_t i = 0; i < arrangements.size(); ++i)
+            if ((int) i != currentArrangement)
+                fn (arrangements[i].clips.vec());
+        if (clipGrid)
+            fn (clipGrid->clips);
+        for (const auto& t : playlistTracks)
             for (std::size_t v = 0; v < t.versions.size(); ++v)
                 if ((int) v != t.activeVersion)
                     fn (t.versions[v].clips);
@@ -3205,7 +3275,7 @@ struct Song
     std::vector<Bar> barsBetween (std::int64_t from, std::int64_t to) const;
     Bar barAt (std::int64_t tick) const;
 
-    std::vector<MixerTrack> mixer; // [0] = Master; empty = everything straight to the output
+    CowVector<MixerTrack> mixer; // [0] = Master; empty = everything straight to the output (round 190sz: shared with the undo history until changed)
     std::vector<Vca> vcas;         // VCA faders (round 177a); empty = none (no cost anywhere)
     // Mix snapshots (round 190hp; core/MixSnapshots.h): the list, and the snapshots recalled last and the one before
     // it (indices, -1 = none; "Compare A/B" swaps them). Saved with the project.
@@ -3330,11 +3400,16 @@ struct Song
     std::string dataFolder;
     // whether an effect slot processes: switched on, and not a substitute while the substitutes are bypassed
     bool slotActive (const EffectSlot& slot) const noexcept { return slot.enabled && ! (substitutesBypassed && slot.isSubstitute()); }
-    std::vector<Automation> automations;
+    // ... on its insert: also off while the insert's effects switch is (MixerTrack::effectsOn, FL's per-insert flag; round 190to)
+    bool slotActive (const MixerTrack& track, const EffectSlot& slot) const noexcept { return track.effectsOn && slotActive (slot); }
+    CowVector<Automation> automations; // (round 190sz: shared with the undo history until changed, core/CowVector.h)
     // audio clip envelopes (round 190gi, core/ClipEnvelope.h): Clip::envelope indexes it, from every arrangement and the
     // clip grid. Entries are only appended while a project is open (a voice that plays one keeps its index); the save
     // writes the used ones only. Empty: no cost.
     std::vector<ClipEnvelope> clipEnvelopes;
+    // round 190tj (issue #358, core/ItemNotes.h): the clips' notes (Clip::note − 1). Entries no clip uses any more are left
+    // until the project is saved (a file holds only the texts its clips use)
+    std::vector<std::string> clipNotes;
     std::vector<Modulator> modulators; // round 177b: LYNX's modulators (empty: no cost)
     // round 190kx (core/AraLink.h): the ARA documents of the plugins the song's audio clip channels are edited in (their
     // edits: Melodyne's notes...), as each plugin archived them at the last save; empty: none (no cost)

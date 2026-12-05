@@ -397,6 +397,9 @@ TEST (new_project_setup_and_templates)
 {
     using namespace lynx;
     CHECK (legalProjectName ("  My: song?. ") == "My_ song_" && legalProjectName (" .. ") == "Untitled");
+    // round 190ue (PR #373): Windows' device names get a '_' (with or without an extension), other names stay
+    CHECK (legalProjectName ("CON") == "CON_" && legalProjectName ("nul.mix") == "nul_.mix" && legalProjectName ("com7") == "com7_");
+    CHECK (legalProjectName ("Console") == "Console" && legalProjectName ("COM10") == "COM10" && legalProjectName ("LPT") == "LPT");
     NewProjectSetup s;
     s.name = "Night Drive";
     CHECK (newProjectPath (s, ".lynx").empty());
@@ -569,4 +572,19 @@ TEST (new_project_names_are_filled_in_and_never_clash)
     CHECK (freeProjectName ({}, "", true, ".lynx") == "Project_1");
     CHECK (freeProjectName ({}, "Sketch", true, ".lynx") == "Sketch");
     fs::remove_all (dir, ec);
+}
+
+// Issue #251 follow-up (round 190sq, "Always collect and save" on): the first save of a new project makes its folder
+TEST (project_folder_save_path_190sq)
+{
+    using namespace lynx;
+    CHECK (projectFolderSavePath ("/home/y/Desktop/test.lynx", ".lynx") == "/home/y/Desktop/test/test.lynx");
+    CHECK (projectFolderSavePath ("/home/y/Desktop/test", ".lynx") == "/home/y/Desktop/test/test.lynx");
+    CHECK (projectFolderSavePath ("/home/y/Desktop/Test.LYNX", ".lynx") == "/home/y/Desktop/Test/Test.lynx");
+    CHECK (projectFolderSavePath ("/home/y/Desktop/test/test.lynx", ".lynx") == "/home/y/Desktop/test/test.lynx"); // (already in its folder)
+    CHECK (projectFolderSavePath ("/home/y/Desktop/my:song?. .lynx", ".lynx") == "/home/y/Desktop/my_song_/my_song_.lynx");
+    CHECK (projectFolderSavePath ("/home/y/Desktop/beat.v2.lynx", ".lynx") == "/home/y/Desktop/beat.v2/beat.v2.lynx");
+    CHECK (projectFolderSavePath ("/home/y/Desktop/ .lynx", ".lynx") == "/home/y/Desktop/Untitled/Untitled.lynx");
+    CHECK (projectFolderSavePath ("C:\\Users\\y\\Music\\Night Drive.lynx", ".lynx") == "C:/Users/y/Music/Night Drive/Night Drive.lynx");
+    CHECK (projectFolderSavePath ("/beat.lynx", ".lynx") == "/beat/beat.lynx");
 }

@@ -1,4 +1,5 @@
 #include "ui/ModRing.h"
+#include "ui/FlMods.h" // (issue #393: FL's Ctrl role, ⌘ on a Mac, as the texts say)
 #include "engine/SafeWrite.h" // (rollup 0.1.32 step 6: Gross Beat's .fnv save, ui/GrossBeatEditor.inc)
 #include "ui/SlotWatch.h"
 #include "ui/WindowPlaces.h"
@@ -232,6 +233,9 @@ public:
         if ((kind == EffectKind::vocoder || kind == EffectKind::fruityMultiband || kind == EffectKind::maximus) && ! node.locate) // round 190ld (DP-32) / 190mf (DP-29) / 190oa (DP-27): live band levels
             if (auto* times = engine.getProcessTimes(); times != nullptr && levelKey() < times->metersWanted.size())
                 times->metersWanted[levelKey()].fetch_add (1, std::memory_order_relaxed);
+        if (! node.locate && track >= 0) // round 190ts: the slot stays awake while stopped (its live displays move)
+            if (auto* times = engine.getProcessTimes(); times != nullptr && levelKey() < times->editorsOpen.size())
+                times->editorsOpen[levelKey()].fetch_add (1, std::memory_order_relaxed);
         if (! node.locate)
             startTimerHz (30); // live displays, and the controls following their automation (cheap while nothing moves)
         else if (liveDisplays || kind == EffectKind::grossBeat) // (round 190ih: Gross Beat's locator, in a Patcher too)
@@ -248,6 +252,9 @@ public:
     ~NativeEffectEditor() override
     {
         stopTimer();
+        if (! node.locate && track >= 0) // (round 190ts)
+            if (auto* times = engine.getProcessTimes(); times != nullptr && levelKey() < times->editorsOpen.size())
+                times->editorsOpen[levelKey()].fetch_sub (1, std::memory_order_relaxed);
         if (levelMeter && ! node.locate)
             if (auto* times = engine.getProcessTimes(); times != nullptr && levelKey() < times->levelWanted.size())
                 times->levelWanted[levelKey()].fetch_sub (1, std::memory_order_relaxed);
@@ -301,7 +308,7 @@ public:
     {
         if (node.locate)
         {
-            const auto* fx = node.locate (const_cast<Song&> (engine.getSong()));
+            const auto* fx = cowRead ([&] { return node.locate (const_cast<Song&> (engine.getSong())); });
             return fx != nullptr && (layout == nullptr || fx->kind == kind) ? fx : nullptr;
         }
         const auto& mixer = engine.getSong().mixer;
@@ -364,7 +371,7 @@ public:
                 text = pluginheader::modeLine (kind, fx->params, engine.getSong().bpm);
         g.setColour (colour::textSecondary);
         g.setFont (font (type::small));
-        g.drawFittedText (text, area.reduced (10.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
+        g.drawFittedText (text, area.reduced (10.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     }
 
     // round 135: the MIX caption of a LYNX engine toggles the mix lock (the reference reverbs: click the MIX label)
@@ -411,7 +418,7 @@ public:
     bool visible (const LayoutItem& item) const
     {
         const auto* fx = current();
-        return fx != nullptr && plugui::isShown (kind, item, page, fx->params, &fx->state);
+        return fx != nullptr && plugui::isShown (kind, item, page, fx->params, &fx->state.vec());
     }
 
     // the destination-insert menus: Fruity Send's "Send to", the Transporter's loop send (round 167n)
@@ -850,9 +857,11 @@ public:
             g.setColour (accent.withAlpha (0.5f));
             g.drawRoundedRectangle (box.reduced (0.5f), radius::md, 1.0f);
         }
-        g.setColour (presetName.isNotEmpty() ? colour::textPrimary : colour::textSecondary);
-        ui::drawFittingText (g, presetName.isNotEmpty() ? presetName : tr ("(no preset)"), box.reduced (8.0f, 0.0f), juce::Justification::centredRight,
-                             font (type::small, presetName.isNotEmpty()), 8.0f, 0.0f, 0.75f);
+        // (round 190tn: the slot's own preset name, which the project keeps; FL's wrapper reads "Presets" with none loaded)
+        const auto shownPreset = fx.presetName.empty() ? presetName : utf8 (fx.presetName.c_str());
+        g.setColour (shownPreset.isNotEmpty() ? colour::textPrimary : colour::textSecondary);
+        ui::drawFittingText (g, shownPreset.isNotEmpty() ? shownPreset : bar.presetLabel(), box.reduced (8.0f, 0.0f), juce::Justification::centredRight,
+                             font (type::small, shownPreset.isNotEmpty()), 8.0f, 0.0f);
         drawArrow (g, grid.prev, juce::MathConstants<float>::pi, hoverHeader == 3 ? accent : colour::textSecondary);
         drawArrow (g, grid.next, 0.0f, hoverHeader == 4 ? accent : colour::textSecondary);
     }
@@ -874,7 +883,7 @@ public:
         const auto text = (modulator ? tr ("Modulator") : tr ("SC")) + ": " + (source.isNotEmpty() ? source : tr ("None"));
         g.setColour (source.isNotEmpty() ? colour::textPrimary : colour::textSecondary);
         ui::drawFittingText (g, text, box.reduced (7.0f, 0.0f).withTrimmedRight (9.0f), juce::Justification::centredLeft,
-                             font (type::small, source.isNotEmpty()), 8.0f, 0.0f, 0.75f);
+                             font (type::small, source.isNotEmpty()), 8.0f, 0.0f);
         drawArrow (g, { box.getRight() - 14.0f, box.getY(), 10.0f, box.getHeight() }, juce::MathConstants<float>::halfPi,
                    hoverHeader == 6 ? accent : colour::textSecondary);
     }
@@ -1154,7 +1163,7 @@ public: // (the class stays public from here, as before)
                         break;
                     }
                     ui::drawFittingText (g, item.label, r, hasStyle (item, plugui::alignLeft) ? juce::Justification::centredLeft : juce::Justification::centredRight,
-                                         font (r.getHeight() * 0.62f, true), r.getHeight() * 0.25f, 0.0f, 0.8f); // (smaller, never "Wav...")
+                                         font (r.getHeight() * 0.62f, true), r.getHeight() * 0.25f, 0.0f); // (smaller, never "Wav...")
                     break;
                 }
                 if (hasStyle (item, plugui::boxed))
@@ -1174,7 +1183,7 @@ public: // (the class stays public from here, as before)
                 g.setFont (hasStyle (item, plugui::big) ? font (juce::jmax (12.0f, 19.0f * s)) // round tp172b4: a big read-out (LuxeVerb's Space time)
                                                        : font (juce::jmax (8.0f, 11.0f * s * juce::jmin (1.25f, skin::captionScale())), skin::captionScale() > 1.0f));
                 g.drawFittedText (valueText (param, value), r.toNearestInt(),
-                                  hasStyle (item, plugui::alignLeft) ? juce::Justification::centredLeft : juce::Justification::centred, 1, 0.7f);
+                                  hasStyle (item, plugui::alignLeft) ? juce::Justification::centredLeft : juce::Justification::centred, 1, 1.0f);
                 break;
 
             case Item::knob:
@@ -1203,7 +1212,7 @@ public: // (the class stays public from here, as before)
                     skin::valuePlate (g, box, radius::sm);
                     g.setColour (hot ? colour::textPrimary : colour::textSecondary);
                     g.setFont (font (juce::jmax (8.0f, 9.0f * s)));
-                    g.drawFittedText (valueText (param, value), box.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                    g.drawFittedText (valueText (param, value), box.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                 }
                 if (hasStyle (item, plugui::captionAbove))
                 {
@@ -1212,7 +1221,7 @@ public: // (the class stays public from here, as before)
                         break;
                     g.setColour (hot ? look.accent.brighter (0.3f) : skin::valueColour (false));
                     g.setFont (font (juce::jmax (8.0f, 10.5f * s * skin::captionScale()), skin::captionScale() > 1.0f));
-                    g.drawFittedText (valueText (param, value), below.withHeight (13.0f * s * skin::captionScale()).expanded (10.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                    g.drawFittedText (valueText (param, value), below.withHeight (13.0f * s * skin::captionScale()).expanded (10.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                 }
                 else if (hasStyle (item, plugui::hoverValue)) // round tp172b5: the caption, the value under it on hover / drag
                 {
@@ -1222,7 +1231,7 @@ public: // (the class stays public from here, as before)
                         g.setColour (hot ? look.accent.brighter (0.3f) : skin::valueColour (true));
                         g.setFont (font (juce::jmax (8.0f, 10.0f * s), true));
                         g.drawFittedText (valueText (param, value), below.withTrimmedTop (12.0f * s).withHeight (13.0f * s).expanded (12.0f * s, 0.0f).toNearestInt(),
-                                          juce::Justification::centred, 1, 0.7f);
+                                          juce::Justification::centred, 1, 1.0f);
                     }
                 }
                 else if (! hasStyle (item, plugui::noCaption))
@@ -1233,7 +1242,7 @@ public: // (the class stays public from here, as before)
                         g.setColour (hot ? look.accent.brighter (0.3f) : skin::valueColour (false));
                         g.setFont (font (juce::jmax (8.0f, 10.5f * s * skin::captionScale()), skin::captionScale() > 1.0f));
                         g.drawFittedText (valueText (param, value), below.withTrimmedTop (12.0f * s).withHeight (13.0f * s * skin::captionScale()).toNearestInt(),
-                                          juce::Justification::centred, 1, 0.7f);
+                                          juce::Justification::centred, 1, 1.0f);
                     }
                 }
                 break;
@@ -1282,7 +1291,7 @@ public: // (the class stays public from here, as before)
                         }
                         g.setColour (o == chosen ? colour::textPrimary : colour::textSecondary);
                         if (! drawWaveGlyph (g, cell.reduced (cell.getWidth() * 0.25f, cell.getHeight() * 0.28f), juce::String::fromUTF8 (labels[(std::size_t) o].c_str())))
-                            g.drawFittedText (texts[(std::size_t) o], cell.reduced (2.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                            g.drawFittedText (texts[(std::size_t) o], cell.reduced (2.0f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     }
                     break;
                 }
@@ -1319,7 +1328,7 @@ public: // (the class stays public from here, as before)
                     g.setColour (o == chosen ? colour::textPrimary : (hot ? colour::textSecondary : colour::textDisabled));
                     g.setFont (font (juce::jmax (8.0f, 9.5f * s)));
                     g.drawFittedText (texts[(std::size_t) o], row.withTrimmedLeft (12.0f * s).toNearestInt(),
-                                      juce::Justification::centredLeft, 1, 0.7f);
+                                      juce::Justification::centredLeft, 1, 1.0f);
                 }
                 break;
             }
@@ -1379,7 +1388,7 @@ public: // (the class stays public from here, as before)
                         g.setColour (juce::Colour (0xff23211a));
                         g.setFont (font (juce::jmax (7.0f, juce::jmin (h * 0.58f, 11.0f * s)), false));
                         g.drawFittedText (texts[(std::size_t) o].toUpperCase() == texts[(std::size_t) o] || texts[(std::size_t) o].containsAnyOf ("0123456789") ? texts[(std::size_t) o] : caps (texts[(std::size_t) o]),
-                                          cell.toNearestInt(), juce::Justification::centred, 1, 0.7f); // ("50Hz" as printed, "OFF" in caps)
+                                          cell.toNearestInt(), juce::Justification::centred, 1, 1.0f); // ("50Hz" as printed, "OFF" in caps)
                     }
                     break;
                 }
@@ -1450,7 +1459,7 @@ public: // (the class stays public from here, as before)
                             }
                             g.setColour (o == chosen && fx.enabled ? juce::Colours::white : juce::Colours::white.withAlpha (hot ? 0.95f : 0.75f));
                             g.setFont (font (juce::jmax (7.0f, juce::jmin (h * 0.58f, 8.5f * s)), true));
-                            g.drawFittedText (caps (texts[(std::size_t) o]), cell.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                            g.drawFittedText (caps (texts[(std::size_t) o]), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                             continue;
                         }
                         g.setColour (juce::Colours::black.withAlpha (0.5f));
@@ -1480,7 +1489,7 @@ public: // (the class stays public from here, as before)
                                              : theme::contrast (colour::textPrimary, litFill) >= 3.0f ? colour::textPrimary : juce::Colour (0xff1b1d22));
                     g.setFont (font (juce::jmax (8.0f, 10.0f * s), true));
                     g.drawFittedText (caps (texts[(std::size_t) o]), cell.toNearestInt(),
-                                      juce::Justification::centred, 1, 0.7f);
+                                      juce::Justification::centred, 1, 1.0f);
                 }
                 break;
             }
@@ -1497,7 +1506,7 @@ public: // (the class stays public from here, as before)
                     if (item.label != nullptr)
                     {
                         g.setFont (f);
-                        g.drawFittedText (caps (tr (item.label)), top.expanded (14.0f * s, 0.0f).toNearestInt(), juce::Justification::centredBottom, 2, 0.8f);
+                        g.drawFittedText (caps (tr (item.label)), top.expanded (14.0f * s, 0.0f).toNearestInt(), juce::Justification::centredBottom, 2, 1.0f);
                     }
                     g.setColour (! on && fx.enabled ? accent : skin::captionColour());
                     ui::drawFittingText (g, caps (tr ("Off")), r.withTop (r.getBottom() - line), juce::Justification::centred, f, 7.0f);
@@ -1542,7 +1551,7 @@ public: // (the class stays public from here, as before)
                     skin::hwKey (g, key, on && fx.enabled, hot);
                     g.setColour (on ? juce::Colours::white : juce::Colours::white.withAlpha (0.7f));
                     g.setFont (font (juce::jmax (7.0f, k * 0.4f), true));
-                    g.drawFittedText (on ? tr ("ON") : tr ("OFF"), key.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                    g.drawFittedText (on ? tr ("ON") : tr ("OFF"), key.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     g.setColour (skin::captionColour().getAlpha() > 0 ? skin::captionColour() : colour::textPrimary);
                     if (item.label != nullptr)
                         ui::drawFittingText (g, caps (tr (item.label)), r.withTrimmedLeft (k * 1.3f + 6.0f * s), juce::Justification::centredLeft,
@@ -1583,7 +1592,7 @@ public: // (the class stays public from here, as before)
                 g.drawFittedText (kind == EffectKind::lovePhilter && juce::String (item.param).endsWith (" type")
                                       ? juce::String (philter::typeShortName (juce::roundToInt (value * 11.0f)))
                                       : valueText (param, value),
-                                  box.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                                  box.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                 break;
             }
 
@@ -1604,7 +1613,7 @@ public: // (the class stays public from here, as before)
                     g.setFont (font (juce::jmax (8.0f, 10.0f * s), true));
                     g.drawFittedText (target > 0 ? tr ("Send to {0}", { juce::String (target) + "  " + insertName (target) })
                                                  : tr ("Send to") + juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa6")),
-                                      r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                                      r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     break;
                 }
                 if (kind == EffectKind::fruitySend) // the destination insert (FL's tinted box; "…" = none)
@@ -1615,7 +1624,7 @@ public: // (the class stays public from here, as before)
                     g.setColour (target > 0 ? colour::onAccent : colour::textSecondary);
                     g.setFont (font (juce::jmax (8.0f, 9.0f * s), true));
                     g.drawFittedText (target > 0 ? insertName (target) : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")),
-                                      r.reduced (2.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 2, 0.6f);
+                                      r.reduced (2.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 2, 1.0f);
                     break;
                 }
                 const auto chosen = plugui::optionAt (item, value);
@@ -1627,7 +1636,7 @@ public: // (the class stays public from here, as before)
                         t = t.toLowerCase();
                     g.setColour (skin::captionColour().withAlpha (hot ? 0.85f : 0.55f));
                     g.setFont (font (juce::jmax (9.0f, r.getHeight() * 0.62f), false));
-                    g.drawFittedText (t, r.toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
+                    g.drawFittedText (t, r.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
                     if (hot)
                         g.fillRect (juce::Rectangle<float> (r.getX(), r.getBottom() - 2.0f * s, juce::jmin (r.getWidth(), juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), t)), 1.0f * s));
                     break;
@@ -1683,13 +1692,13 @@ public: // (the class stays public from here, as before)
                     g.setColour (colour::textPrimary);
                     g.setFont (font (juce::jmax (9.0f, juce::jmin (12.0f * s, r.getHeight() * 0.55f)), true));
                     if (kind == EffectKind::lynxTune && param == lynxtune::scale && fx.params[lynxtune::moreScales] >= 0.25f)
-                        g.drawFittedText (tr (fx.params[lynxtune::moreScales] >= 0.75f ? "Diminished" : "Whole tone"), textArea.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                        g.drawFittedText (tr (fx.params[lynxtune::moreScales] >= 0.75f ? "Diminished" : "Whole tone"), textArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     else if (const auto extra = peakExtraShape (param, fx); extra != 0) // round 190kl: LYNX's extra LFO shape
-                        g.drawFittedText (tr (peakshapes::name (extra)), textArea.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                        g.drawFittedText (tr (peakshapes::name (extra)), textArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     else if (kind == EffectKind::hardwareInsert) // the device's channel names (round 164d)
-                        g.drawFittedText (valueText (param, value), textArea.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                        g.drawFittedText (valueText (param, value), textArea.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                     else if (chosen < (int) labels.size())
-                        g.drawFittedText (tr (juce::String::fromUTF8 (labels[(std::size_t) chosen].c_str())), textArea.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                        g.drawFittedText (tr (juce::String::fromUTF8 (labels[(std::size_t) chosen].c_str())), textArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                 }
                 break;
             }
@@ -1725,7 +1734,7 @@ public: // (the class stays public from here, as before)
         g.setFont (f);
         const auto area = r.reduced (5.0f * s, 0.0f).toNearestInt();
         g.setColour (juce::Colour (0xffff3020).withAlpha (enabled ? 1.0f : 0.45f));
-        g.drawFittedText (text, area, j, 1, 0.6f);
+        g.drawFittedText (text, area, j, 1, 1.0f);
     }
 
     // a small drawing of an EQ band's response (peak, shelves, cuts, band-pass, notch)
@@ -2487,7 +2496,7 @@ public: // (the class stays public from here, as before)
             text = tr ("Delay compensated (PDC)");
         g.setColour (warn ? juce::Colour (0xffe5a03b) : colour::textSecondary);
         g.setFont (font (juce::jmax (8.0f, 10.0f * s)));
-        g.drawFittedText (text, area.toNearestInt(), juce::Justification::centred, 3, 0.8f);
+        g.drawFittedText (text, area.toNearestInt(), juce::Justification::centred, 3, 1.0f);
     }
 
     // shows a ping's result once (AudioEngine makes it the slot's delay: undoable, saved with the project)
@@ -2704,7 +2713,7 @@ public: // (the class stays public from here, as before)
         g.setColour (target > 0 ? colour::onAccent : colour::textSecondary);
         g.setFont (font (juce::jmax (8.0f, 10.0f * s), true));
         const auto text = target > 0 ? tr ("Send to {0}", { juce::String (target) + "  " + insertName (target) }) : tr ("Send to") + juce::String (juce::CharPointer_UTF8 (" \xe2\x80\xa6"));
-        g.drawFittedText (text, r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        g.drawFittedText (text, r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
     }
 
     void showTransmitterSendMenu (int part, juce::Rectangle<float> r)
@@ -2718,7 +2727,7 @@ public: // (the class stays public from here, as before)
             editSlot ([part, t] (EffectSlot& e) {
                 e.sendTracks[(std::size_t) part] = t;
                 if (e.kind == EffectKind::equo) // (EQUO keeps its send track in its state too, as FL saves it)
-                    equofx::setSendInsert (e.state, t);
+                    equofx::setSendInsert (e.state.edit(), t);
             });
         };
         const auto& mixer = engine.getSong().mixer;
@@ -3290,7 +3299,7 @@ public: // (the class stays public from here, as before)
                 g.setColour (b == page ? colour::textPrimary : colour::textSecondary);
                 g.setFont (font (juce::jmax (8.0f, 10.0f * s), true));
                 g.drawFittedText (caps (tr (names[b])) + (mode == 2 ? " · " + tr ("Muted") : mode == 3 ? " · " + tr ("Off") : juce::String()),
-                                  area.reduced (2.0f * s).withHeight (14.0f * s).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                                  area.reduced (2.0f * s).withHeight (14.0f * s).toNearestInt(), juce::Justification::centred, 1, 1.0f);
             }
             g.setColour (colour::textSecondary);
             for (int k = 1; k <= 2; ++k)
@@ -3356,13 +3365,13 @@ public: // (the class stays public from here, as before)
             if (eqSelected >= 0)
             {
                 g.setColour (peqview::bandColour (eqSelected));
-                g.drawFittedText (peqview::bandText (fx.params, eqSelected), r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 0.8f);
+                g.drawFittedText (peqview::bandText (fx.params, eqSelected), r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 1.0f);
             }
             else
             {
                 g.setColour (colour::textSecondary);
                 g.drawFittedText (tr ("Drag a handle (frequency and gain); mouse wheel = Q; right-click = type and key; double-click = 0 dB; Alt+click = reset; Ctrl = fine; Shift+click = solo while held (drag up / down: width)"),
-                                  r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 0.8f);
+                                  r.reduced (4.0f * s, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 1.0f);
             }
             return;
         }
@@ -3927,7 +3936,7 @@ public: // (the class stays public from here, as before)
         {
             g.setColour (colour::bg2);
             g.setFont (font (juce::jmax (10.0f, juce::jmin (28.0f, r.getHeight() * 0.22f)), true));
-            g.drawFittedText (caps (utf8 (effectInfo (kind).name)), r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+            g.drawFittedText (caps (utf8 (effectInfo (kind).name)), r.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         }
 
         if (item.label != nullptr && *item.label != 0)
@@ -3985,7 +3994,7 @@ public: // (the class stays public from here, as before)
             g.setColour (colour::bg3);
             g.fillRect (plate);
             g.setColour (colour::textSecondary);
-            g.drawFittedText (caps (tr (range.name)), plate.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.drawFittedText (caps (tr (range.name)), plate.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         }
 
         drawParametricEqCurve (g, graph, fx.params, juce::jmax (8000.0, engine.getTransport().sampleRate.load()), fx.enabled, eqSelected, eqRange, false,
@@ -4068,7 +4077,7 @@ public: // (the class stays public from here, as before)
                 eqSelected = eqMainLevel;
                 eqDownPos = e.position;
                 eqDownWidth = fx->params[(std::size_t) peq::outputParam];
-                eqFine = e.mods.isCtrlDown();
+                eqFine = flmods::ctrl (e.mods);
                 eqWidthDrag = 0;
                 eqDragging = true;
                 ui::showValueTip (*this, juce::Rectangle<int> (6, 6).withCentre (e.getPosition()), mainLevelText());
@@ -4089,7 +4098,7 @@ public: // (the class stays public from here, as before)
         eqDragOffset = peqview::handlePosition (graph, fx->params, band, eqRange) - e.position;
         eqDownPos = e.position;
         eqDownWidth = fx->params[(std::size_t) peq::param (band, 3)];
-        eqFine = e.mods.isCtrlDown(); // "Ctrl+Click a Band to make fine adjustments"
+        eqFine = flmods::ctrl (e.mods); // "Ctrl+Click a Band to make fine adjustments"
         // "Shift+Click and move mouse left/right on Bands" (or the middle button) = bandwidth; with "Solo on Shift"
         // (FL's option, on: owner decision PL5) Shift+click "will momentarily solo the Band" and vertical moves set the
         // bandwidth "while in this mode"
@@ -4139,7 +4148,9 @@ public: // (the class stays public from here, as before)
             const auto moved = (eqWidthDrag == 1 ? e.position.x - eqDownPos.x : eqDownPos.y - e.position.y) * 0.004f * scale;
             const auto wider = peq::flLaw (fx->params) ? moved : -moved; // (FL's width grows with the value, LYNX's Q shrinks)
             setParams ({ { peq::param (eqSelected, 3), eqDownWidth + wider } });
-            ui::showValueTip (*this, juce::Rectangle<int> (6, 6).withCentre (e.getPosition()), peqview::bandText (fx->params, eqSelected));
+            // (round 190sz: the slot read again after the edit: the one before may be the undo history's copy now)
+            if (const auto* now = current())
+                ui::showValueTip (*this, juce::Rectangle<int> (6, 6).withCentre (e.getPosition()), peqview::bandText (now->params, eqSelected));
             return;
         }
         const auto p = eqDownPos + (e.position - eqDownPos) * scale + eqDragOffset;
@@ -4147,7 +4158,8 @@ public: // (the class stays public from here, as before)
         if (peqview::hasGain (fx->params, eqSelected))
             changes.push_back ({ peq::param (eqSelected, 2), peq::gainValue (peqview::dbForY (graph, p.y, eqRange)) });
         setParams (changes);
-        ui::showValueTip (*this, juce::Rectangle<int> (6, 6).withCentre (e.getPosition()), peqview::bandText (fx->params, eqSelected));
+        if (const auto* now = current()) // (round 190sz: read again after the edit)
+            ui::showValueTip (*this, juce::Rectangle<int> (6, 6).withCentre (e.getPosition()), peqview::bandText (now->params, eqSelected));
     }
 
     // --- Soundgoodizer: Amount and the preset A–D live in the slot's state ---------------------------------
@@ -4587,7 +4599,7 @@ public: // (the class stays public from here, as before)
         auto points = wsDragPoints;
         if (wsTension >= 0 && wsTension < (int) points.size())
         {
-            const auto dy = -(float) e.getDistanceFromDragStartY() / ((e.mods.isCtrlDown() ? 600.0f : 150.0f) * scale());
+            const auto dy = -(float) e.getDistanceFromDragStartY() / ((flmods::ctrl (e.mods) ? 600.0f : 150.0f) * scale());
             points[(std::size_t) wsTension].tension = juce::jlimit (-1.0f, 1.0f, wsTensionStart + wsTensionSign * dy);
             ui::showValueTip (*this, rectOf (item).toNearestInt(), tr ("Tension") + " " + juce::String (juce::roundToInt (points[(std::size_t) wsTension].tension * 100.0f)) + "%");
         }
@@ -4598,7 +4610,7 @@ public: // (the class stays public from here, as before)
             // FL: Shift keeps the level, Ctrl keeps the position
             if (e.mods.isShiftDown() && ! wsDownMods.isShiftDown())
                 v.y = points[(std::size_t) wsPoint].y;
-            if (e.mods.isCtrlDown())
+            if (flmods::ctrl (e.mods))
                 v.x = t[(std::size_t) wsPoint];
             flshape::moveWaveShaperPoint (points, wsPoint, v.x, v.y);
             const auto moved = flshape::waveShaperTimes (points);
@@ -4808,31 +4820,16 @@ public: // (the class stays public from here, as before)
             }
             if (h == 5)
             {
-                const auto flFiles = presetFiles(); // round 168r: ◀ ▶ also run through FL's presets after LYNX's bank
-                const pluginheader::PresetBar::FlPresets fl {
-                    [this] (juce::PopupMenu& m) { addFlPresets (m); }, [this] (int delta) { stepPreset (delta); }, [this] { return presetName; },
-                    [flFiles] { return flFiles.size(); },
-                    [this, flFiles] {
-                        const auto* fx = current();
-                        for (int i = 0; i < flFiles.size(); ++i)
-                            if (flFiles[i].getFileNameWithoutExtension() == presetName && fx != nullptr && fx->presetName == presetName.toStdString())
-                                return i;
-                        return -1;
-                    },
-                    [this, flFiles] (int i) {
-                        if (i >= 0 && i < flFiles.size())
-                        {
-                            loadPreset (flFiles[i]);
-                            ui::postHint ({ presetName, juce::String (presetcycle::positionText (i, flFiles.size())) }, 2500);
-                        }
-                    } };
+                const auto fl = barFlPresets();
                 bar.click (bar.partAt (e.position), *this, &fl);
                 return;
             }
-            if (h == 1 || h == 2 || e.mods.isPopupMenu())
-                showOptionsMenu (h == 2);
+            if (h == 1 || e.mods.isPopupMenu())
+                showOptionsMenu (false);
+            else if (h == 2)
+                showPresetList(); // (round 190tn: FL's presets, then LYNX's bank)
             else
-                stepPreset (h == 3 ? -1 : 1);
+                stepAllPresets (h == 3 ? -1 : 1);
             return;
         }
 
@@ -5387,7 +5384,7 @@ public: // (the class stays public from here, as before)
     {
         if (modring::depthDragging()) // (round 190ox)
         {
-            modring::dragDepth (modDepthAnchor - e.position.y, e.mods.isCtrlDown() || e.mods.isShiftDown());
+            modring::dragDepth (modDepthAnchor - e.position.y, flmods::ctrl (e.mods) || e.mods.isShiftDown());
             repaint();
             return;
         }
@@ -5466,7 +5463,7 @@ public: // (the class stays public from here, as before)
         }
         if (sgDragging && dragItem >= 0)
         {
-            const auto v = juce::jlimit (0.0f, 1.0f, sgStart - (float) e.getDistanceFromDragStartY() / (e.mods.isCtrlDown() ? 800.0f : 200.0f));
+            const auto v = juce::jlimit (0.0f, 1.0f, sgStart - (float) e.getDistanceFromDragStartY() / (flmods::ctrl (e.mods) ? 800.0f : 200.0f));
             setSoundgoodizerAmount (v);
             ui::showValueTip (*this, rectOf (activeLayout().items[(std::size_t) dragItem]).toNearestInt(), juce::String (v * 100.0f, 0) + "%");
             return;
@@ -5516,7 +5513,7 @@ public: // (the class stays public from here, as before)
         {
             const auto r = rectOf (item);
             v = juce::jlimit (0.0, 1.0, (double) ((e.position.x - r.getX() - 4.0f * scale()) / juce::jmax (1.0f, r.getWidth() - 8.0f * scale())));
-            if (e.mods.isCtrlDown())
+            if (flmods::ctrl (e.mods))
                 v = drag.update (e, spec);
         }
         setValue (param, (float) v);
@@ -6014,7 +6011,7 @@ private:
         switch (headerItemAt (p))
         {
             case 1: return { tr ("Options: presets, reset, bypass"), {}, false, true };
-            case 2: return { tr ("Preset: click for the list of FL presets of this plugin"), presetName, false, true };
+            case 2: return { tr ("Presets: click for the list, arrows step through it"), presetName, false, true };
             case 3: return { tr ("Previous preset"), {}, false, false };
             case 4: return { tr ("Next preset"), {}, false, false };
             case 5: return { bar.hintFor (bar.partAt (p)), bar.presetLabel(), false, true };
@@ -6142,12 +6139,13 @@ private:
         if (! fx || fx->kind != kind)
             return;
         presetName = f.getFileNameWithoutExtension();
+        presetIsOwn = false;
         if (usesBar())
         {
             bar.beginGesture();
             bar.willEdit();
-            fx->presetName = presetName.toStdString();
         }
+        fx->presetName = presetName.toStdString(); // (round 190tn: every native keeps its preset's name, saved with the project)
         // round 190ih: FL's Presets › Hybridize: a random half of the published settings come from the preset
         const auto hybrid = presetmix::hybridizeMode() && current() != nullptr;
         const auto published = (int) effectInfo (kind).params.size();
@@ -6208,12 +6206,167 @@ private:
         std::map<juce::String, juce::PopupMenu> folders;
         for (const auto& f : files)
             folders[f.getParentDirectory().getFileName()].addItem (f.getFileNameWithoutExtension(), true, f.getFileNameWithoutExtension() == presetName,
-                                                                   [this, f] { loadPreset (f); });
+                                                                   [this, f] {
+                                                                       engine.nameNextStep (undonames::Action::presetSelect); // (FL: "select preset")
+                                                                       loadPreset (f);
+                                                                   });
         if (folders.size() == 1)
             presets = folders.begin()->second;
         else
             for (auto& [name, menu] : folders)
                 presets.addSubMenu (name, menu);
+    }
+
+    // --- round 190tn (issue #363): the preset box of the editors without the preset bar (the effects whose settings live in
+    // their state: Maximus, EQUO, Love Philter, Delay Bank, Multiband Delay, Convolver, Vocodex): one list as FL's wrapper,
+    // FL's presets first (when FL Studio is installed), then LYNX's own bank; ◀ ▶ run through it and wrap
+
+    // FL's wrapper list ends with Randomize and Hybridize (live check 12-01; the ▸ menu's Presets submenu has them too)
+    // FL's presets for the preset bar (round 168r: ◀ ▶ also run through FL's presets beside LYNX's bank; round 190tn: an FL
+    // native's run through FL's first)
+    pluginheader::PresetBar::FlPresets barFlPresets()
+    {
+        const auto flFiles = presetFiles();
+        return {
+            [this] (juce::PopupMenu& m) { addFlPresets (m); }, [this] (int delta) { stepPreset (delta); }, [this] { return presetName; },
+            [flFiles] { return flFiles.size(); },
+            [this, flFiles] {
+                const auto* fx = current();
+                for (int i = 0; i < flFiles.size(); ++i)
+                    if (flFiles[i].getFileNameWithoutExtension() == presetName && fx != nullptr && fx->presetName == presetName.toStdString())
+                        return i;
+                return -1;
+            },
+            [this, flFiles] (int i) {
+                if (i >= 0 && i < flFiles.size())
+                {
+                    loadPreset (flFiles[i]);
+                    if (! bar.flNative()) // (an FL native's bar shows the position in the whole list: round 190tn)
+                        ui::postHint ({ presetName, juce::String (presetcycle::positionText (i, flFiles.size())) }, 2500);
+                }
+            },
+            [this] (juce::PopupMenu& m) { addWrapperActions (m); } };
+    }
+
+    void addWrapperActions (juce::PopupMenu& m)
+    {
+        m.addItem (tr ("Randomize"), [this] { randomizeParams(); });
+        m.addItem (tr ("Hybridize"), true, presetmix::hybridizeMode(), [] { presetmix::hybridizeMode() = ! presetmix::hybridizeMode(); });
+    }
+
+    void loadOwnPreset (int index)
+    {
+        const auto& bank = presets::factory (kind);
+        const auto* fx = current();
+        if (fx == nullptr || index < 0 || index >= (int) bank.size())
+            return;
+        const auto& preset = bank[(std::size_t) index];
+        const auto params = presets::apply (kind, preset, engine.getSong().bpm, nullptr, &fx->params);
+        presetName = utf8 (preset.name.c_str());
+        presetIsOwn = true;
+        editSlot ([params, state = preset.state, name = preset.name] (EffectSlot& target) {
+            target.params = params;
+            if (! state.empty())
+                target.state = state;
+            target.presetName = name;
+        });
+        repaint();
+    }
+
+    int presetCount() { return presetFiles().size() + (int) presets::factory (kind).size(); }
+
+    void stepAllPresets (int delta)
+    {
+        const auto files = presetFiles();
+        const auto& bank = presets::factory (kind);
+        const auto count = files.size() + (int) bank.size();
+        const auto* fx = current();
+        if (count == 0 || fx == nullptr)
+            return;
+        const auto name = fx->presetName.empty() ? presetName : utf8 (fx->presetName.c_str());
+        auto at = -1;
+        for (int i = 0; i < files.size() && at < 0 && ! presetIsOwn; ++i)
+            if (files[i].getFileNameWithoutExtension() == name)
+                at = i;
+        for (int i = 0; i < (int) bank.size() && at < 0; ++i)
+            if (utf8 (bank[(std::size_t) i].name.c_str()) == name)
+                at = files.size() + i;
+        at = presetcycle::step (at, delta, count);
+        engine.nameNextStep (undonames::Action::presetStep); // (FL: "next/previous preset")
+        if (at < files.size())
+            loadPreset (files[at]);
+        else
+            loadOwnPreset (at - files.size());
+        ui::postHint ({ presetName, juce::String (presetcycle::positionText (at, count)) }, 2500); // FL's "<n> / <N>"
+    }
+
+    void showPresetList()
+    {
+        juce::PopupMenu menu;
+        addFlPresets (menu);
+        const auto& bank = presets::factory (kind);
+        const auto* fx = current();
+        if (! bank.empty())
+        {
+            if (menu.getNumItems() > 0)
+                menu.addSectionHeader ("LYNX"); // (the brand: not translated)
+            for (int i = 0; i < (int) bank.size(); ++i)
+            {
+                const auto& p = bank[(std::size_t) i];
+                menu.addItem (utf8 (p.name.c_str()), true, presetIsOwn && fx != nullptr && fx->presetName == p.name, [this, i] {
+                    engine.nameNextStep (undonames::Action::presetSelect); // (FL: "select preset")
+                    loadOwnPreset (i);
+                });
+            }
+        }
+        if (menu.getNumItems() == 0)
+            menu.addItem (tr ("No FL presets found for this plugin"), false, false, [] {});
+        menu.addSeparator();
+        addWrapperActions (menu);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (presetBox().toNearestInt())));
+    }
+
+public:
+    // the list and ◀ ▶ for the checks (round 190tn, --round190tntest): the menu the preset box opens, a step, the box's text
+    juce::PopupMenu presetMenuForCheck()
+    {
+        if (usesBar())
+        {
+            juce::PopupMenu m;
+            bar.presetMenuForCheck (m, *this, barFlPresets());
+            return m;
+        }
+        juce::PopupMenu menu;
+        addFlPresets (menu);
+        const auto& bank = presets::factory (kind);
+        if (! bank.empty() && menu.getNumItems() > 0)
+            menu.addSectionHeader ("LYNX");
+        for (int i = 0; i < (int) bank.size(); ++i)
+            menu.addItem (utf8 (bank[(std::size_t) i].name.c_str()), [this, i] {
+                engine.nameNextStep (undonames::Action::presetSelect);
+                loadOwnPreset (i);
+            });
+        menu.addSeparator();
+        addWrapperActions (menu);
+        return menu;
+    }
+    void stepPresetForCheck (int delta)
+    {
+        if (usesBar())
+        {
+            const auto fl = barFlPresets();
+            bar.click (delta < 0 ? pluginheader::Part::prev : pluginheader::Part::next, *this, &fl);
+        }
+        else
+            stepAllPresets (delta);
+    }
+    juce::String presetTextForCheck()
+    {
+        if (usesBar())
+            return bar.presetLabel();
+        const auto* fx = current();
+        const auto shown = fx == nullptr || fx->presetName.empty() ? presetName : utf8 (fx->presetName.c_str());
+        return shown.isNotEmpty() ? shown : bar.presetLabel();
     }
 
     void showOptionsMenu (bool presetsOnly)
@@ -6266,7 +6419,7 @@ private:
                 bar.beginGesture();
                 bar.willEdit();
             }
-            auto bytes = current() != nullptr ? current()->state : std::vector<std::uint8_t> {};
+            auto bytes = current() != nullptr ? current()->state.vec() : std::vector<std::uint8_t> {};
             if (stateBacked())
             {
                 const auto& table = stateTable();
@@ -7093,6 +7246,7 @@ private:
     ui::ValueDrag drag;
     ui::FrameTicker levelFrames { *this, [this] (double ms) { return levelFrame (ms); } };
     juce::String presetName;
+    bool presetIsOwn = false; // (round 190tn: the name shown is one of LYNX's bank, not an FL file of the same name)
     pluginheader::PresetBar bar { engine, track, slot }; // undo / redo, A / B, presets (round 129)
     peqview::Analyser eqAnalyser; // round 166f: Parametric EQ 2's spectrum and heatmap
     int eqSelected = -1;
@@ -7397,6 +7551,25 @@ bool grossBeatToolsForSnapshot (juce::Component& editor, bool step, bool slide, 
         *optionsMenu = native->gbBuildOptionsMenu();
     native->repaint();
     return true;
+}
+
+// round 190tn (issue #363): the preset box of a native effect's editor, for --round190tntest
+juce::PopupMenu nativePresetMenuForCheck (juce::Component& editor)
+{
+    auto* native = dynamic_cast<NativeEffectEditor*> (&editor);
+    return native != nullptr ? native->presetMenuForCheck() : juce::PopupMenu();
+}
+
+void nativePresetStepForCheck (juce::Component& editor, int delta)
+{
+    if (auto* native = dynamic_cast<NativeEffectEditor*> (&editor))
+        native->stepPresetForCheck (delta);
+}
+
+juce::String nativePresetTextForCheck (juce::Component& editor)
+{
+    auto* native = dynamic_cast<NativeEffectEditor*> (&editor);
+    return native != nullptr ? native->presetTextForCheck() : juce::String();
 }
 
 bool tickNativeEffectEditor (juce::Component& editor)

@@ -1,8 +1,13 @@
+#include "core/FlInstall.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
+#include "core/NativeEngines.h"
+#include "engine/FlStudio.h"
 #include "ui/SettingsDialog.h"
 #include "engine/SafeWrite.h"
 #include "ui/PlaylistComponent.h"
 #include "core/TypedNumber.h"
 #include "core/Comping.h"
+#include "core/FadeDefaults.h" // round 190tr (#349)
 #include "ui/FileChoosers.h"
 #include "ui/ThemeSettings.h"
 
@@ -115,6 +120,7 @@ public:
         crossfadesNew.setEnabled (hooks.getGeneral != nullptr);
         crossfadesNew.setToggleState (hooks.getGeneral != nullptr ? hooks.getGeneral().crossfadesInNewProjects : true, juce::dontSendNotification);
         add (crossfadesNew);
+        initClipFades(); // round 190tr (#349): the defaults for clip fades and crossfades (LYNX)
         // LYNX extra (round 190gz, issue #170): Playlist tracks linked to mixer tracks, for this project and new ones
         linkTracks.setButtonText (tr ("Link Playlist tracks to mixer tracks (Track N with insert N; mute, solo, volume and pan on linked track headers)"));
         // (round 190ib: switching on lists what it changes and asks first; Cancel leaves the box as the project is)
@@ -232,6 +238,7 @@ private:
         area.removeFromTop (6);
         crossfades.setBounds (area.removeFromTop (26));
         crossfadesNew.setBounds (area.removeFromTop (26));
+        layoutClipFades (area);
         linkTracks.setBounds (area.removeFromTop (26));
         linkTracksNew.setBounds (area.removeFromTop (26));
         auto compRow = area.removeFromTop (26);
@@ -270,6 +277,130 @@ private:
         panLaw.setSelectedId (s.panTriangular ? 2 : 1, juce::dontSendNotification);
         timeMode.setSelectedId (s.timeSignatureMode ? 2 : 1, juce::dontSendNotification);
         showTimeMode (s.timeSignatureMode);
+        loadClipFades();
+    }
+
+    // --- round 190tr (#349, LYNX extra): REAPER's "Defaults for media item fades/crossfades" (yannik's pictures), next to
+    // FL's Automatic crossfades. FL has none of it: every switch off (the default) is FL. The user's settings
+    // (ui-options.txt "clipFades", core/FadeDefaults.h), not the project's.
+    void initClipFades()
+    {
+        using namespace fadedefaults;
+        styleLabel (clipFadesNote, tr ("Clip fades and crossfades (LYNX; FL Studio has none of these: with every switch off LYNX does what FL does)"));
+        clipFadesNote.setFont (theme::font (theme::type::small, true));
+        add (clipFadesNote);
+        styleLabel (fadeLenLabel, tr ("Default fade"));
+        styleLabel (xfadeLenLabel, tr ("Default crossfade"));
+        styleLabel (splitXfadeLabel, tr ("Crossfade at a cut"));
+        for (auto* l : { &fadeLenLabel, &xfadeLenLabel, &splitXfadeLabel })
+            add (*l);
+        const auto slider = [this] (juce::Slider& sl, int hi, int def) {
+            sl.setSliderStyle (juce::Slider::LinearBar);
+            sl.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 90, 26);
+            sl.setRange (minMs, hi, 1.0);
+            sl.setSkewFactorFromMidPoint (50.0);
+            sl.setTextValueSuffix (" ms");
+            sl.setDoubleClickReturnValue (true, def);
+            sl.valueFromTextFunction = [&sl] (const juce::String& text) {
+                const auto n = typedNumber (text.toStdString());
+                return n ? *n : sl.getValue();
+            };
+            sl.setColour (juce::Slider::trackColourId, theme::colour::bg4);
+            sl.setColour (juce::Slider::textBoxOutlineColourId, theme::colour::borderStrong);
+            add (sl);
+        };
+        slider (fadeLen, maxFadeMs, Defaults {}.fadeMs);
+        slider (xfadeLen, maxCrossfadeMs, Defaults {}.crossfadeMs);
+        fadeShape.addItem (tr (shapeName (Shape::sCurve)), 1);
+        fadeShape.addItem (tr (shapeName (Shape::straight)), 2);
+        xfadeShape.addItem (tr (shapeName (Shape::sCurve)), 1);
+        xfadeShape.addItem (tr (shapeName (Shape::equalPower)), 3);
+        for (int i = 0; i < 4; ++i)
+            splitXfade.addItem (tr (splitCrossfadeName ((SplitCrossfade) i)), i + 1);
+        for (auto* c : { &fadeShape, &xfadeShape, &splitXfade })
+            add (*c);
+        importedFades.setButtonText (tr ("Imported and dropped audio clips get a fade in and out (LYNX)"));
+        recordedFades.setButtonText (tr ("Recorded audio clips get a fade in and out (LYNX)"));
+        splitFades.setButtonText (tr ("A cut gives both pieces a fade at the cut (LYNX)"));
+        for (auto* t : { &importedFades, &recordedFades, &splitFades })
+            add (*t);
+        clipFadesDefault.setButtonText (tr ("FL's (no fades)"));
+        add (clipFadesDefault);
+
+        const auto changeFades = [this] (std::function<void (Defaults&)> change) {
+            if (loading)
+                return;
+            change (current());
+            if (mixeroptions::changed) // (the main window writes ui-options.txt)
+                mixeroptions::changed();
+            loadClipFades();
+        };
+        fadeLen.onValueChange = [this, changeFades] { changeFades ([v = (int) fadeLen.getValue()] (Defaults& d) { d.fadeMs = std::clamp (v, minMs, maxFadeMs); }); };
+        xfadeLen.onValueChange = [this, changeFades] { changeFades ([v = (int) xfadeLen.getValue()] (Defaults& d) { d.crossfadeMs = std::clamp (v, minMs, maxCrossfadeMs); }); };
+        fadeShape.onChange = [this, changeFades] { changeFades ([v = fadeShape.getSelectedId()] (Defaults& d) { d.fadeShape = v == 2 ? Shape::straight : Shape::sCurve; }); };
+        xfadeShape.onChange = [this, changeFades] { changeFades ([v = xfadeShape.getSelectedId()] (Defaults& d) { d.crossfadeShape = v == 3 ? Shape::equalPower : Shape::sCurve; }); };
+        splitXfade.onChange = [this, changeFades] { changeFades ([v = splitXfade.getSelectedId()] (Defaults& d) { d.splitCrossfade = (SplitCrossfade) juce::jlimit (0, 3, v - 1); }); };
+        importedFades.onClick = [this, changeFades] { changeFades ([on = importedFades.getToggleState()] (Defaults& d) { d.imported = on; }); };
+        recordedFades.onClick = [this, changeFades] { changeFades ([on = recordedFades.getToggleState()] (Defaults& d) { d.recorded = on; }); };
+        splitFades.onClick = [this, changeFades] { changeFades ([on = splitFades.getToggleState()] (Defaults& d) { d.split = on; }); };
+        clipFadesDefault.onClick = [changeFades] { changeFades ([] (Defaults& d) { d = Defaults {}; }); };
+
+        const auto words = [] (juce::Component& c, const char* text) { c.getProperties().set ("lynxSearchText", text); };
+        fadeLen.setTooltip (tr ("The fade the switches below give a clip's ends (double-click: 5 ms, REAPER's default)"));
+        words (fadeLen, "fade length default fade in fade out declick");
+        fadeShape.setTooltip (tr ("S curve: FL's default fade curve. Straight: FL's straight fade"));
+        xfadeLen.setTooltip (tr ("How far the two pieces of a cut overlap when a crossfade at a cut is chosen (double-click: 10 ms)"));
+        words (xfadeLen, "crossfade length split overlap");
+        xfadeShape.setTooltip (tr ("S curve: FL's automatic crossfade (the two pieces add up to the uncut sound). Equal power: constant power, as a comp's switches"));
+        splitXfade.setTooltip (tr ("A cut makes the pieces overlap by the default crossfade: the right piece starts earlier (left), the left piece goes on longer (right), or half each. With Automatic crossfades on, an S curve crossfade is FL's automatic one"));
+        words (splitXfade, "split crossfade cut knife slice");
+        importedFades.setTooltip (tr ("Also in Settings › LYNX extras"));
+        words (importedFades, "import drop fade new audio clip");
+        recordedFades.setTooltip (tr ("Also in Settings › LYNX extras"));
+        words (recordedFades, "record take fade audio clip");
+        splitFades.setTooltip (tr ("Off: the pieces join seamlessly, as in FL Studio. Also in Settings › LYNX extras"));
+        words (splitFades, "split cut knife slice fade click");
+        clipFadesDefault.setTooltip (tr ("Every switch off and the lengths and shapes back to their defaults: LYNX does what FL Studio does"));
+    }
+
+    void layoutClipFades (juce::Rectangle<int>& area)
+    {
+        area.removeFromTop (6);
+        clipFadesNote.setBounds (area.removeFromTop (22).withTrimmedLeft (4));
+        const auto lengthRow = [&area] (juce::Label& l, juce::Slider& sl, juce::ComboBox& box) {
+            auto r = area.removeFromTop (28).withTrimmedLeft (24);
+            l.setBounds (r.removeFromLeft (150));
+            sl.setBounds (r.removeFromLeft (180).reduced (0, 1));
+            r.removeFromLeft (8);
+            box.setBounds (r.removeFromLeft (190).reduced (0, 1));
+            area.removeFromTop (4);
+        };
+        lengthRow (fadeLenLabel, fadeLen, fadeShape);
+        lengthRow (xfadeLenLabel, xfadeLen, xfadeShape);
+        for (auto* t : { &importedFades, &recordedFades, &splitFades })
+            t->setBounds (area.removeFromTop (26).withTrimmedLeft (24));
+        auto r = area.removeFromTop (28).withTrimmedLeft (24);
+        splitXfadeLabel.setBounds (r.removeFromLeft (150));
+        splitXfade.setBounds (r.removeFromLeft (260).reduced (0, 1));
+        area.removeFromTop (4);
+        clipFadesDefault.setBounds (area.removeFromTop (28).withTrimmedLeft (24).withWidth (clipFadesDefault.getBestWidthForHeight (28) + 16));
+        area.removeFromTop (10);
+    }
+
+    void loadClipFades()
+    {
+        using namespace fadedefaults;
+        const juce::ScopedValueSetter<bool> guard (loading, true);
+        const auto& d = current();
+        fadeLen.setValue (d.fadeMs, juce::dontSendNotification);
+        xfadeLen.setValue (d.crossfadeMs, juce::dontSendNotification);
+        fadeShape.setSelectedId (d.fadeShape == Shape::straight ? 2 : 1, juce::dontSendNotification);
+        xfadeShape.setSelectedId (d.crossfadeShape == Shape::equalPower ? 3 : 1, juce::dontSendNotification);
+        splitXfade.setSelectedId ((int) d.splitCrossfade + 1, juce::dontSendNotification);
+        importedFades.setToggleState (d.imported, juce::dontSendNotification);
+        recordedFades.setToggleState (d.recorded, juce::dontSendNotification);
+        splitFades.setToggleState (d.split, juce::dontSendNotification);
+        clipFadesDefault.setEnabled (! d.isDefault());
     }
 
     // FL's time signature mode (FUN_00eccbd0): the numerator is the beats per bar, the denominator sets the steps per
@@ -301,6 +432,12 @@ private:
     juce::Label compFadeLabel;
     juce::Slider compFade;
     juce::ComboBox panLaw, timeMode;
+    // round 190tr (#349)
+    juce::Label clipFadesNote, fadeLenLabel, xfadeLenLabel, splitXfadeLabel;
+    juce::Slider fadeLen, xfadeLen;
+    juce::ComboBox fadeShape, xfadeShape, splitXfade;
+    juce::ToggleButton importedFades, recordedFades, splitFades;
+    juce::TextButton clipFadesDefault;
 };
 
 // --- Info page -------------------------------------------------------------------------------------
@@ -653,6 +790,282 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
+// Round 190rh (issue #291): which FL Studio installation LYNX reads, for a Windows drive mounted on Linux (or any place
+// LYNX does not look). Checked off the message thread: a drive may be slow or gone.
+class FlFolderRow final : public juce::Component
+{
+public:
+    FlFolderRow (bool isPersistent, std::function<void()> changed) : persistent (isPersistent), onChanged (std::move (changed))
+    {
+        styleNote (note, tr ("LYNX SHARE reads FL Studio's presets and engine data from this installation and never writes there."));
+        styleNote (status, {});
+        for (auto* l : { &note, &status })
+            addAndMakeVisible (*l);
+        addAndMakeVisible (title);
+        path.setReadOnly (true);
+        styleEditor (path);
+        path.setTextToShowWhenEmpty (tr ("(found automatically)"), theme::colour::textDisabled);
+        addAndMakeVisible (path);
+        for (auto* b : { &browse, &detect, &clear })
+            addAndMakeVisible (*b);
+        detect.setTooltip (tr ("Looks in the usual places and on mounted Windows drives"));
+        browse.onClick = [this] { choose(); };
+        detect.onClick = [this] { find(); };
+        clear.onClick = [this] { save ({}); };
+        note.getProperties().set ("lynxSearchText", "FL Studio folder installation path Linux mount Wine Image-Line");
+        show();
+    }
+
+    // the heading, the note, the row of buttons and what the status says at that width (two lines kept for it)
+    int heightFor (int width) const
+    {
+        juce::AttributedString text;
+        text.append (status.getText(), status.getFont());
+        juce::TextLayout lines;
+        lines.createLayout (text, (float) juce::jmax (60, width - status.getBorderSize().getLeftAndRight()));
+        return 28 + 4 + 20 + 4 + 26 + 6 + juce::jmax (36, (int) std::ceil (lines.getHeight()) + status.getBorderSize().getTopAndBottom() + 4);
+    }
+    std::function<void()> onHeight; // the status has other text
+
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        title.setBounds (r.removeFromTop (28));
+        r.removeFromTop (4);
+        note.setBounds (r.removeFromTop (20));
+        r.removeFromTop (4);
+        auto row = r.removeFromTop (26);
+        clear.setBounds (row.removeFromRight (90));
+        row.removeFromRight (6);
+        detect.setBounds (row.removeFromRight (100));
+        row.removeFromRight (6);
+        browse.setBounds (row.removeFromRight (110));
+        row.removeFromRight (6);
+        path.setBounds (row);
+        r.removeFromTop (6);
+        status.setBounds (r);
+    }
+
+private:
+    static juce::String u8s (const std::string& s) { return juce::String::fromUTF8 (s.c_str()); }
+
+    // the installation in use: read on any thread, said on the message thread
+    struct Found
+    {
+        FlStudioInstall fl;
+        juce::String variable, setting;
+        flinstall::Check saved, inUse;
+        std::vector<natives::FlDataLine> data;
+    };
+    static Found look()
+    {
+        Found f;
+        f.fl = findFlStudio();
+        f.variable = flFolderVariable();
+        f.setting = flFolderSetting();
+        if (f.setting.isNotEmpty() && f.fl.source != FlStudioInstall::Source::setting)
+            f.saved = flinstall::check (f.setting.toStdString());
+        if (f.fl.installDir.isDirectory())
+        {
+            f.inUse = flinstall::check (f.fl.installDir.getFullPathName().toStdString());
+            f.data = natives::flDataReport (flStudioAccess());
+        }
+        return f;
+    }
+    // the folder in use is already in the box (the saved folder, or the empty box's text when it was found automatically) or
+    // named by the LYNX_FL_INSTALL line
+    static bool pathShown (const Found& f)
+    {
+        using S = FlStudioInstall::Source;
+        return f.fl.source == S::variable || f.fl.source == S::setting || (f.fl.source == S::detected && f.setting.isEmpty())
+               || (f.setting.isNotEmpty() && juce::File (f.setting) == f.fl.installDir);
+    }
+    // the empty box's text: the folder found automatically, when there is one (round 190sr)
+    void showFoundInBox (const Found& f)
+    {
+        const auto automatic = f.setting.isEmpty() && f.fl.source == FlStudioInstall::Source::detected && f.fl.installDir.isDirectory();
+        path.setTextToShowWhenEmpty (automatic ? tr ("{0} (found automatically)", { f.fl.installDir.getFullPathName() }) : tr ("(found automatically)"),
+                                     theme::colour::textDisabled);
+        path.repaint();
+    }
+    static juce::String describe (const Found& f)
+    {
+        juce::StringArray lines;
+        const auto byVariable = f.variable.isNotEmpty() && f.fl.source == FlStudioInstall::Source::variable;
+        if (byVariable)
+            lines.add (tr ("The LYNX_FL_INSTALL variable is set and wins over this setting: {0}", { f.variable }));
+        else if (f.variable.isNotEmpty())
+            lines.add (tr ("The LYNX_FL_INSTALL variable names a folder that is not there or is no FL Studio installation: {0}", { f.variable }));
+        if (f.setting.isNotEmpty() && f.fl.source != FlStudioInstall::Source::setting && ! byVariable)
+        {
+            // (owner review 11-25: a folder that is there but holds no FL is not "a drive that is not mounted")
+            if (f.saved.status == flinstall::Status::notReadable)
+                lines.add (tr ("LYNX SHARE may not read the saved folder: check the drive's mount options and permissions. It is kept."));
+            else if (f.saved.status == flinstall::Status::missing)
+                lines.add (tr ("The saved folder is not there now. It is kept and used again when the drive is mounted.")); // (the box shows it: round 190ti)
+            else
+                lines.add (tr ("The saved folder has no FL Studio installation in it. Choose the folder FL Studio is installed in.")); // (the box shows it)
+        }
+        if (! f.fl.installDir.isDirectory())
+        {
+            lines.add (tr ("No FL Studio installation was found. The engines play LYNX SHARE's own data sets."));
+            return lines.joinIntoString ("\n");
+        }
+        const auto where = f.fl.installDir.getFullPathName();
+        // (QUEUE 0.1.33 item 43, round 190sr: the path is left out where it is already shown: the box (the saved folder, or
+        // the folder found automatically, which the empty box shows) or the variable's line above; it wrapped to two lines)
+        if (pathShown (f))
+            lines.add (f.inUse.version.empty() ? tr ("FL Studio found.") : tr ("FL Studio {0} found.", { u8s (f.inUse.version) }));
+        else
+            lines.add (f.inUse.version.empty() ? tr ("FL Studio found: {0}", { where }) : tr ("FL Studio {0} found: {1}", { u8s (f.inUse.version), where }));
+        if (! f.inUse.missing.empty())
+            lines.add (tr ("Its {0} folder is missing or can't be read, so presets or engine data are missing.", { u8s (f.inUse.missing) }));
+        juce::StringArray yes, no;
+        for (const auto& line : f.data)
+            (line.readable ? yes : no).add (line.name);
+        if (! yes.isEmpty())
+            lines.add (tr ("Engine data found for: {0}", { yes.joinIntoString (", ") }));
+        if (! no.isEmpty())
+            lines.add (tr ("Not found, not readable or from another FL version: {0}", { no.joinIntoString (", ") }));
+        return lines.joinIntoString ("\n");
+    }
+
+    void setStatus (const juce::String& text)
+    {
+        status.setText (text, juce::dontSendNotification);
+        status.setTooltip (text);
+        if (onHeight)
+            onHeight();
+    }
+
+    // `extra`: a line for a change just made
+    void show (const juce::String& extra = {})
+    {
+        if (! persistent) // (pictures: no disk)
+        {
+            path.setText ("/mnt/windows/Program Files/Image-Line/FL Studio 2026", false);
+            setStatus (tr ("FL Studio {0} found.", { "26.1" }) + "\n" + tr ("Engine data found for: {0}", { "Transistor Bass, Kepler, MiniSynth, Sawer" }));
+            return;
+        }
+        path.setText (flFolderSetting(), false);
+        clear.setEnabled (path.getText().isNotEmpty());
+        run ([] { return look(); }, [extra] (FlFolderRow& row, const Found& f) {
+            row.showFoundInBox (f);
+            row.setStatus (describe (f) + (extra.isEmpty() ? juce::String() : "\n" + extra));
+        });
+    }
+
+    template <typename Work, typename Done>
+    void run (Work work, Done done)
+    {
+        setStatus (tr ("Reading the folder..."));
+        const auto turn = ++turns;
+        juce::Thread::launch ([work, done, turn, safe = juce::Component::SafePointer<FlFolderRow> (this)] {
+            auto result = work();
+            juce::MessageManager::callAsync ([done, turn, safe, result] {
+                if (safe != nullptr && safe->turns == turn) // (a newer check is running)
+                    done (*safe, result);
+            });
+        });
+    }
+
+    void save (const juce::File& folder)
+    {
+        if (! persistent)
+            return;
+        if (! setFlFolderSetting (folder))
+        {
+            setStatus (tr ("The setting could not be saved."));
+            return;
+        }
+        if (onChanged)
+            onChanged();
+        show (tr ("New instruments, presets and the Browser use it now. The open project's instruments follow when it is opened again, the metronome after a restart."));
+    }
+
+    void take (const juce::String& folder)
+    {
+        run ([folder] { return flinstall::check (folder.toStdString()); }, [folder] (FlFolderRow& row, const flinstall::Check& c) {
+            switch (c.status)
+            {
+                case flinstall::Status::ok: row.save (juce::File (u8s (c.folder))); return;
+                case flinstall::Status::several:
+                {
+                    juce::StringArray found;
+                    for (const auto& f : c.candidates)
+                        found.add (u8s (f));
+                    row.offer (found);
+                    return;
+                }
+                case flinstall::Status::notReadable:
+                    row.setStatus (tr ("LYNX SHARE may not read this folder: {0}. Check the drive's mount options and permissions. Nothing was changed.", { folder }));
+                    return;
+                case flinstall::Status::userData:
+                    row.setStatus (tr ("This is FL Studio's user data folder, not the installation. Choose the folder FL Studio is installed in. Nothing was changed."));
+                    return;
+                case flinstall::Status::missing:
+                    row.setStatus (tr ("This folder is not there now: {0}. Nothing was changed.", { folder }));
+                    return;
+                case flinstall::Status::notFl:
+                    row.setStatus (tr ("There is no FL Studio installation in this folder: {0}. Choose the folder FL Studio is installed in. Nothing was changed.", { folder }));
+                    return;
+            }
+        });
+    }
+
+    void offer (const juce::StringArray& found)
+    {
+        setStatus ({});
+        juce::PopupMenu menu;
+        menu.addSectionHeader (tr ("More than one FL Studio: choose one"));
+        for (const auto& f : found)
+            menu.addItem (f, [safe = juce::Component::SafePointer<FlFolderRow> (this), f] {
+                if (safe != nullptr)
+                    safe->save (juce::File (f));
+            });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&detect),
+                            [safe = juce::Component::SafePointer<FlFolderRow> (this)] (int chosen) {
+                                if (safe != nullptr && chosen == 0)
+                                    safe->show();
+                            });
+    }
+
+    void find()
+    {
+        if (! persistent)
+            return;
+        run ([] { return detectFlFolders(); }, [] (FlFolderRow& row, const juce::StringArray& found) {
+            if (found.isEmpty())
+                row.setStatus (tr ("No FL Studio was found in the usual places or on mounted drives. Use Browse if it is somewhere else."));
+            else if (found.size() == 1)
+                row.save (juce::File (found[0]));
+            else
+                row.offer (found);
+        });
+    }
+
+    void choose()
+    {
+        const auto now = flFolderSetting();
+        chooser = lynx::ui::makeFileChooser (tr ("FL Studio folder"), now.isNotEmpty() && juce::File (now).isDirectory() ? juce::File (now) : juce::File::getSpecialLocation (juce::File::userHomeDirectory));
+        lynx::ui::launchChooser (chooser, juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                 [safe = juce::Component::SafePointer<FlFolderRow> (this)] (const juce::FileChooser& c) {
+                                     if (safe != nullptr && c.getResult() != juce::File())
+                                         safe->take (c.getResult().getFullPathName());
+                                 });
+    }
+
+    const bool persistent;
+    std::function<void()> onChanged;
+    int turns = 0;
+    SectionTitle title { tr ("FL Studio folder") };
+    juce::Label note, status;
+    juce::TextEditor path;
+    juce::TextButton browse { tr ("Browse...") }, detect { tr ("Detect") }, clear { tr ("Clear") };
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
 // (rollup 0.1.28: a ScrollingPage since round 190fn added the fourth list: at a short window every list keeps its
 // Add / Remove buttons and two rows, and the page scrolls)
 class FilesPage final : public ScrollingPage
@@ -749,6 +1162,10 @@ public:
                 host.startBackgroundScanOfFiles (JsfxPluginFormat().searchPathsForPlugins (jsfx::roots(), true, false));
             }, persistent);
 
+        flFolder = std::make_unique<FlFolderRow> (persistent, browserChanged); // round 190rh (issue #291)
+        flFolder->onHeight = [this] { resized(); };
+        add (*flFolder);
+
         // FL's File page has "Manage plugins" next to the plugin settings (REA round 143b)
         if (managePlugins)
             pluginFolders->addExtraButton (tr ("Plugin manager..."), managePlugins);
@@ -767,14 +1184,17 @@ public:
     }
 
 protected:
-    // The five lists share the window's height; none gets less than its heading, two rows and its buttons (below that
+    // FL's folder, then the five lists, which share the rest of the window's height; none gets less than its heading, two rows and its buttons (below that
     // the page scrolls)
     int layout (int width) override
     {
         constexpr int padX = 20, padY = 14, gap = 12;
         FolderList* lists[] = { searchFolders.get(), browserFolders.get(), pluginFolders.get(), jsfxFolders.get(), flmResources.get() };
-        const auto share = (getHeight() - 2 * padY - 4 * gap) / 5;
+        const auto flHeight = flFolder->heightFor (juce::jmax (0, width - 2 * padX));
+        const auto share = (getHeight() - 2 * padY - 5 * gap - flHeight) / 5;
         auto y = padY;
+        flFolder->setBounds (padX, y, juce::jmax (0, width - 2 * padX), flHeight);
+        y += flHeight + gap;
         for (auto* list : lists)
         {
             const auto h = juce::jmax (list->minimumHeight(), share);
@@ -786,6 +1206,7 @@ protected:
     int minimumWidth() const override { return 300; }
 
 private:
+    std::unique_ptr<FlFolderRow> flFolder;
     std::unique_ptr<FolderList> searchFolders, browserFolders, pluginFolders, jsfxFolders, flmResources;
 };
 
@@ -826,7 +1247,7 @@ public:
         }
         g.setColour ((front ? textPrimary : over ? textPrimary.withAlpha (0.85f) : textSecondary).withMultipliedAlpha (matches == 0 ? 0.35f : 1.0f));
         g.setFont (captionFont());
-        g.drawFittedText (getButtonText(), area.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 0.8f);
+        g.drawFittedText (getButtonText(), area.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 1.0f);
     }
 
 private:
@@ -1240,7 +1661,7 @@ juce::String resetKeeps (SettingsPage page)
         case SettingsPage::extras: return tr ("The same as Recommended. Your automatic color and icon rules stay.");
         case SettingsPage::files: return tr ("This page lists your folders: remove one with its Remove button.");
         case SettingsPage::project:
-        case SettingsPage::info: return tr ("This page edits the project: Ctrl+Z undoes a change.");
+        case SettingsPage::info: return trKeys ("This page edits the project: {0} undoes a change.", { ui::keytext::action ("edit.undo") });
     }
     return {};
 }
@@ -1428,7 +1849,7 @@ public:
         line.setFont (theme::font (theme::type::small));
         line.setColour (juce::Label::textColourId, theme::colour::textSecondary);
         line.setJustificationType (juce::Justification::centredRight);
-        line.setMinimumHorizontalScale (0.8f);
+        line.setMinimumHorizontalScale (1.0f);
         addChildComponent (line);
         resetButton.onClick = [this] { show (State::confirm); };
         cancelButton.onClick = [this] { show (State::idle); };

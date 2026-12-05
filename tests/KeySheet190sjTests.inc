@@ -30,7 +30,7 @@ TEST (keysheet190sj_every_sheet_key_is_a_key_map_action)
                 CHECK (map.find (c, a->context == Context::global ? Context::channelRack : a->context, false) == id);
         }
     }
-    CHECK (keyRows == 23);
+    CHECK (keyRows == 24); // (round 190tp: "Drag a track header" with Alt+Up / Alt+Down)
 }
 
 TEST (keysheet190sj_fl_keys_and_the_sheet_text)
@@ -61,20 +61,21 @@ TEST (keysheet190sj_fl_keys_and_the_sheet_text)
     CHECK (text ("pianoRoll.transposeUp") == "Shift+Up/Down/Left/Right");
     CHECK (text ("pianoRoll.octaveUp") == "Ctrl+Up/Down");
     CHECK (text ("playlist.selectAll") == "Ctrl+A/C/X/V/B");
-    // macOS: FL for Mac's names (Cmd for Ctrl, Opt for Alt; core/ModifierMap.h, the editors' flmods)
-    CHECK (text ("view.typingPiano", Os::mac) == "\xe2\x8c\x98+T");
-    CHECK (text ("pianoRoll.octaveUp", Os::mac) == "\xe2\x8c\x98+Up/Down");
-    CHECK (text ("pianoRoll.muteNotes", Os::mac) == "\xe2\x8c\xa5+M / Shift+\xe2\x8c\xa5+M");
-    CHECK (text ("pianoRoll.transposeUp", Os::mac) == "Shift+Up/Down/Left/Right");
+    // macOS: FL for Mac's keys (Cmd for Ctrl, Opt for Alt; core/ModifierMap.h, the editors' flmods) in Apple's style (issue #393)
+    CHECK (text ("view.typingPiano", Os::mac) == "\xe2\x8c\x98T");                                                   // ⌘T
+    CHECK (text ("pianoRoll.octaveUp", Os::mac) == "\xe2\x8c\x98\xe2\x86\x91/\xe2\x86\x93");                          // ⌘↑/↓
+    CHECK (text ("pianoRoll.muteNotes", Os::mac) == "\xe2\x8c\xa5M / \xe2\x8c\xa5\xe2\x87\xa7M");                     // ⌥M / ⌥⇧M
+    CHECK (text ("pianoRoll.transposeUp", Os::mac) == "\xe2\x87\xa7\xe2\x86\x91/\xe2\x86\x93/\xe2\x86\x90/\xe2\x86\x92"); // ⇧↑/↓/←/→
 
     // FL's editor keys (REA 167j): Shift+Up/Down a semitone, Ctrl+Up/Down an octave, Shift+Left/Right a grid step; the
-    // plain arrows (LYNX extra) as the second key
+    // plain arrows are actions of their own since round 190tb (FL scrolls with them; core/ArrowKeys.h)
     CHECK (map.find ({ up, shift }, Context::pianoRoll, false) == "pianoRoll.transposeUp");
     CHECK (map.find ({ down, shift }, Context::pianoRoll, false) == "pianoRoll.transposeDown");
     CHECK (map.find ({ up, ctrl }, Context::pianoRoll, false) == "pianoRoll.octaveUp");
     CHECK (map.find ({ down, ctrl }, Context::pianoRoll, false) == "pianoRoll.octaveDown");
     CHECK (map.find ({ left, shift }, Context::pianoRoll, false) == "pianoRoll.shiftLeft");
-    CHECK (map.find ({ right, none }, Context::pianoRoll, true) == "pianoRoll.shiftRight");
+    CHECK (map.find ({ right, shift }, Context::pianoRoll, false) == "pianoRoll.shiftRight");
+    CHECK (map.find ({ right, none }, Context::pianoRoll, true) == "pianoRoll.arrowRight");
     CHECK (map.find ({ 'M', alt }, Context::pianoRoll, false) == "pianoRoll.muteNotes");
     CHECK (map.find ({ 'M', shift | alt }, Context::pianoRoll, false) == "pianoRoll.unmuteNotes");
     CHECK (map.find ({ 'B', ctrl }, Context::playlist, false) == "playlist.duplicate");

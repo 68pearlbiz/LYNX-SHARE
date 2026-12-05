@@ -1,5 +1,5 @@
 ---
-source: 0f5d8ab83e
+source: bf8ae14c75
 ---
 ![El Channel Rack con filas de pasos](/assets/img/rack.webp)
 
@@ -8,7 +8,7 @@ El Channel Rack lista todos los instrumentos (canales) del proyecto, uno por fil
 ## Hacer un patrón de batería
 
 1. Pulsa `F6` para mostrar el Channel Rack.
-2. Haz clic en el cuadro `+ añadir canal` bajo la última fila y elige un instrumento del menú. También puedes hacer doble clic en un sample del [Browser](/wiki/browser/) para crear un canal de sampler nuevo.
+2. Haz clic en el cuadro `+ añadir canal` bajo la última fila y elige un instrumento del menú. También puedes arrastrar un sample del [Browser](/wiki/browser/) al rack para crear un canal de sampler nuevo.
 3. Haz clic en los pasos de la fila del canal para activarlos. Arrastra para dibujar una tanda de pasos.
 4. Haz clic derecho en un paso para borrarlo.
 5. Pulsa `Space` para reproducir. En el modo Patrón, el patrón se repite en bucle.
@@ -35,7 +35,7 @@ El menú del canal (clic derecho en el nombre del canal) tiene `Rellenar cada 2 
 | Parte | Qué hace |
 |---|---|
 | Luz de silencio | El clic silencia. `Ctrl`+clic o clic derecho pone en solo. |
-| Controles de pan y volumen | Arrastra o usa la rueda. |
+| Controles de pan y volumen | Arrastra o usa la rueda. Con varios canales seleccionados, `Shift`+arrastrar en uno de sus controles mueve ese control en todos los canales seleccionados (un extra de LYNX, activado). |
 | Cuadro de ruta | Arrastrar o la rueda elige el insert del Mixer. El doble clic muestra ese insert en el Mixer. El clic derecho toma el siguiente insert libre. |
 | Botón de nombre | El clic abre o cierra el editor del canal. `Alt`+clic mantiene abiertos los demás editores. `Ctrl`+clic preescucha. Arrastrar arriba o abajo reordena. El clic derecho abre el menú del canal. |
 | Selector | El clic selecciona un solo canal. `Ctrl`+clic o clic derecho añade o quita. `Shift`+clic selecciona un rango. El doble clic selecciona todos. |

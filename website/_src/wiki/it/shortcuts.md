@@ -1,11 +1,11 @@
 ---
-source: a2ec4e231c
+source: 45d25cc16d
 ---
 ![La finestra Gestisci scorciatoie: un elenco di azioni con ricerca e i tasti di ciascuna](/assets/img/wiki/shortcuts.webp)
 
-Questi sono i tasti predefiniti nella 0.1.32 alpha. `Aiuto › Scorciatoie` (`F1`) mostra l'elenco delle scorciatoie dentro l'app. `Opzioni › Gestisci scorciatoie...` apre l'editor mostrato nell'immagine, dove le cambi.
+Questi sono i tasti predefiniti nella 0.1.33 alpha. `Aiuto › Scorciatoie` (`F1`) mostra l'elenco delle scorciatoie dentro l'app. `Opzioni › Gestisci scorciatoie...` apre l'editor mostrato nell'immagine, dove le cambi.
 
-> Su macOS l'app mostra i tasti con i nomi del Mac: Ctrl appare come ⌘ e Alt come ⌥.
+> Su macOS l'app mostra i tasti con i nomi del Mac: Ctrl appare come ⌘ e Alt come ⌥, nei menu come nei suggerimenti, nei tooltip e nelle caselle di ricerca. Un testo che nomina una scorciatoia mostra i tasti che hai impostato tu.
 
 ## Cambiare una scorciatoia
 
@@ -16,6 +16,16 @@ Questi sono i tasti predefiniti nella 0.1.32 alpha. `Aiuto › Scorciatoie` (`F1
 5. Se i tasti sono già usati nello stesso ambito, un messaggio indica l'altra azione e ti permette di spostarli.
 
 `Rimuovi` cancella i tasti dell'azione. `Ripristina predefiniti` ripristina un'azione e `Ripristina tutto...` le ripristina tutte. Le tue modifiche vengono salvate in `keys.json` nella cartella delle impostazioni (`%APPDATA%\LYNX` su Windows, `~/Library/Application Support/LYNX` su macOS, `~/.config/LYNX` su Linux). `Apri keys.json` apre quel file.
+
+## I tasti che tiene il tuo sistema
+
+LYNX SHARE lascia al sistema i tasti di macOS, GNOME e KDE Plasma. Dove il sistema prende uno dei tasti di FL Studio, l'azione ne riceve un altro, quello di FL Studio per Mac quando ne ha uno suo. Windows mantiene tutti i tasti di FL Studio. I tasti che imposti tu restano tuoi, e `Gestisci scorciatoie` avvisa prima che tu dia a un'azione un tasto che il sistema tiene per sé.
+
+| Sistema | Cosa cambia |
+|---|---|
+| macOS | Quantizzazione rapida `⌥⌘Q` (Piano Roll e Playlist), Ferma il suono `⇧⌘H`, Riproduci o pausa `⇧⌘Space`, Cronologia annullamenti `⌥⇧⌘H`, Esporta › Master `⌥⇧⌘M`. Il metronomo e l'Importa MIDI del Piano Roll non hanno un tasto. `⌘Q`, `⌘H`, `⌘M`, `⌘W`, `⌘Space` e `⌃⌘F` fanno quello che fa macOS |
+| GNOME | Browser `Shift+Alt+F8`, Tastiera touch `Shift+Alt+F7`. Cattura MIDI non ha un tasto |
+| KDE Plasma | `Ctrl+Shift+F4` (prossimo pattern vuoto, senza dare un nome), `Ctrl+Shift+F12` (chiude tutte le finestre tranne quella con il focus) e `Ctrl+Shift+Alt+L` (vista di dettaglio) sostituiscono `Ctrl+F4`, `Ctrl+F12` e `Ctrl+Alt+L` |
 
 ## Trasporto e registrazione
 
@@ -55,6 +65,7 @@ Alcuni di questi tasti fanno altro dentro un editor che ha il focus. Nel Piano R
 | `Ctrl+Y` o `Ctrl+Shift+Z` | Ripeti |
 | `Ctrl+Alt+H` | Cronologia annullamenti |
 | `Ctrl+F` | Cerca nel Browser |
+| `Alt+F4` | Esci, chiedendo prima di salvare le modifiche (il Close FL Studio di FL Studio). In una finestra di plugin o di strumento chiude quella finestra |
 
 ## Finestre
 
@@ -136,17 +147,18 @@ Questi tasti funzionano solo nel flusso a lancio di clip.
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copia, taglia, incolla |
 | `Ctrl+B` | Duplica |
 | `Del` | Elimina la selezione |
-| `Up` / `Down` | Sposta la selezione di un semitono |
+| `Shift+Up` / `Shift+Down` | Sposta la selezione di un semitono |
 | `Ctrl+Up` / `Ctrl+Down` | Sposta la selezione di un'ottava |
-| `Left` / `Right` | Sposta la selezione di uno step della griglia |
+| `Shift+Left` / `Shift+Right` | Sposta la selezione di uno step della griglia |
+| `Up` / `Down` / `Left` / `Right` | Scorre la vista. Con l'extra di LYNX `Le frecce spostano la selezione senza Maiusc (LYNX)`, e nei layout Clip-launch e Simple, spostano la selezione |
 | `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | Ruota le note all'interno della battuta |
 | `Backspace` | Snap disattivato o attivato |
-| `Ctrl+Q` | Quantizzazione rapida (inizi e durate) |
+| `Ctrl+Q` | Quantizzazione rapida (inizi e durate). `⌥⌘Q` su macOS |
 | `Shift+Q` | Quantizza gli inizi |
 | `Ctrl+U` | Spezza sulla griglia |
 | `Ctrl+G` | Unisci note adiacenti |
 | `Ctrl+L` | Legato |
-| `Shift+D` | Accorcia le note alla griglia |
+| `Shift+D` | Scarta le durate: le note perdono la durata (note a step di FL, disegnate come pillole) |
 | `Ctrl+P` | Porta attiva o disattiva per la selezione |
 | `Alt+M` / `Shift+Alt+M` | Silenzia, riattiva la selezione |
 | `Alt+V` | Note fantasma attive o disattive |
@@ -198,6 +210,8 @@ Ogni tasto apre la finestra di uno strumento per le note nel Piano Roll.
 | `Shift+Del` | Elimina le clip selezionate e chiude gli spazi |
 | `Shift+Left` / `Shift+Right` | Sposta le clip selezionate di uno step di snap a sinistra, a destra |
 | `Shift+Up` / `Shift+Down` | Sposta le clip selezionate di una traccia in su, in giù |
+| `Up` / `Down` | Scorre la vista di una traccia in su, in giù |
+| `Alt+Up` / `Alt+Down` | Sposta le tracce selezionate in su, in giù (scorre la vista se nessuna traccia è selezionata) |
 | `Alt+Left` / `Alt+Right` | Sposta le clip selezionate a sinistra, a destra di un passo fine, senza snap. `Shift+Alt` fa lo stesso |
 | `Ctrl+D` | Deseleziona clip e tempo |
 | `Shift+I` | Inverte la selezione |
@@ -211,11 +225,12 @@ Ogni tasto apre la finestra di uno strumento per le note nel Piano Roll.
 | `Ctrl+Shift+G` | Unisce le clip di pattern simili |
 | `Ctrl+Alt+G` | Unisce le clip di automazione |
 | `Ctrl+Shift+B` | Clona le tracce della Playlist selezionate |
-| `Ctrl+Q` | Quantizza gli inizi delle clip |
+| `Ctrl+Q` | Quantizza gli inizi delle clip. `⌥⌘Q` su macOS |
 | `7` / `8` | Abbassa, alza di un semitono le clip audio selezionate |
 | `9` | Reverse delle clip audio selezionate |
 | `Ctrl+Ins` / `Ctrl+Del` | Inserisce, rimuove la durata della selezione temporale su tutte le tracce |
 | `Ctrl+Alt+Ins` | Taglia le clip e inserisce spazio |
+| `Ins` | Taglia la clip sotto il mouse alla linea di griglia più vicina |
 | `Ctrl+Alt+Home` | Ridimensionamento delle clip da sinistra, attivo o disattivo |
 | `Ctrl+Left` / `Ctrl+Right` | Seleziona il tempo precedente, successivo |
 | `Ctrl+Enter` | Seleziona il tempo attorno alla selezione |
@@ -258,7 +273,9 @@ Ogni tasto apre la finestra di uno strumento per le note nel Piano Roll.
 | `Enter` | Carica il file nel canale selezionato |
 | `Left` | Chiude la cartella, o va alla cartella superiore |
 | `Right` | Apre la cartella |
-| `F2` | Rinomina il plugin selezionato (Database dei plugin) |
+| `F2` / `Shift+F3` | Risultato di ricerca precedente |
+| `F3` | Risultato di ricerca successivo |
+| `Ctrl+Up` | Chiude tutte le cartelle |
 
 ## Da sapere
 

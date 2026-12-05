@@ -1,5 +1,5 @@
 ---
-source: 0f5d8ab83e
+source: bf8ae14c75
 ---
 ![Le Channel Rack avec ses lignes de steps](/assets/img/rack.webp)
 
@@ -8,7 +8,7 @@ Le Channel Rack liste chaque instrument (canal) du projet, un par ligne, et affi
 ## Faire un pattern de batterie
 
 1. Appuyez sur `F6` pour afficher le Channel Rack.
-2. Cliquez sur la case `+ ajouter un canal` sous la dernière ligne et choisissez un instrument dans le menu. Vous pouvez aussi double-cliquer sur un sample dans le [Browser](/wiki/browser/) pour obtenir un nouveau canal de sampler.
+2. Cliquez sur la case `+ ajouter un canal` sous la dernière ligne et choisissez un instrument dans le menu. Vous pouvez aussi glisser un sample du [Browser](/wiki/browser/) sur le rack pour obtenir un nouveau canal de sampler.
 3. Cliquez sur des steps dans la ligne du canal pour les activer. Glissez pour dessiner une série de steps.
 4. Faites un clic droit sur un step pour l'effacer.
 5. Appuyez sur `Space` pour lancer la lecture. En mode Pattern, le pattern boucle.
@@ -35,7 +35,7 @@ Le menu du canal (clic droit sur le nom du canal) contient `Remplir tous les 2 s
 | Élément | Effet |
 |---|---|
 | Voyant Muet | Un clic coupe le son. `Ctrl`+clic ou clic droit met en solo. |
-| Potards de pan et de volume | Glissez ou utilisez la molette. |
+| Potards de pan et de volume | Glissez ou utilisez la molette. Avec plusieurs canaux sélectionnés, `Shift`+glisser sur l'un de leurs potards déplace ce potard sur chaque canal sélectionné (un extra LYNX, activé). |
 | Case de routage | Un glissé ou la molette choisit l'insert du Mixer. Un double-clic affiche cet insert dans le Mixer. Un clic droit prend le prochain insert libre. |
 | Bouton de nom | Un clic ouvre ou ferme l'éditeur du canal. `Alt`+clic garde les autres éditeurs ouverts. `Ctrl`+clic fait écouter le canal. Un glissé vers le haut ou le bas réordonne. Un clic droit ouvre le menu du canal. |
 | Sélecteur | Un clic sélectionne un seul canal. `Ctrl`+clic ou clic droit ajoute ou retire. `Shift`+clic sélectionne une plage. Un double-clic sélectionne tout. |

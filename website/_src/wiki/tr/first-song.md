@@ -1,5 +1,5 @@
 ---
-source: 96c7b1f3ff
+source: 727036bba8
 ---
 Bu sayfa tüm yolu bir kez baştan sona gösterir: bir davul pattern'i, bir melodi, bir aranjman, bir mix ve dışa aktarılmış bir dosya. Her bölüm, penceresini ayrıntısıyla anlatan sayfaya bağlanır. Herhangi bir noktada hiçbir şey duymuyorsanız [Ses ayarı](/wiki/audio-setup/) sayfasına bakın.
 
@@ -12,7 +12,7 @@ Bu sayfa tüm yolu bir kez baştan sona gösterir: bir davul pattern'i, bir melo
 5. Clap, Hat ve Snare satırlarına kendi step'lerini verin.
 6. Pattern'i adlandırıp renklendirmek için `F2` tuşuna basın.
 
-Olmayan bir ses eklemek için son satırın altındaki `+ kanal ekle` kutusuna tıklayın ve menüden bir enstrüman seçin. Kendi sample'ınızı kullanmak için [Browser](/wiki/browser/)'ı `Alt+F8` ile açın, dinlemek için bir ses dosyasına tıklayın ve yeni kanal olarak eklemek için ona çift tıklayın.
+Olmayan bir ses eklemek için son satırın altındaki `+ kanal ekle` kutusuna tıklayın ve menüden bir enstrüman seçin. Kendi sample'ınızı kullanmak için [Browser](/wiki/browser/)'ı `Alt+F8` ile açın, dinlemek için bir ses dosyasına tıklayın ve yeni kanal olarak eklemek için onu Channel Rack'e sürükleyin.
 
 ## Melodi yazma
 
@@ -44,7 +44,7 @@ Olmayan bir ses eklemek için son satırın altındaki `+ kanal ekle` kutusuna t
 
 ![Dışa aktarma penceresi: solda aralık ve kuyruk, sağda format, bit derinliği ve örnekleme hızı, altta mix seçenekleri](/assets/img/wiki/export.webp)
 
-1. `Ctrl+S` tuşlarına basın ve önce projeyi kaydedin.
+1. `Ctrl+S` tuşlarına basın ve önce projeyi kaydedin. Yeni bir projenin ilk kaydı, FL Studio'daki gibi Save as penceresini açar: bir ad, bir konum, `Yeni proje klasörü oluştur` ve `Kullanılan örnekleri proje klasörüne kopyala`. `Atla` bunun yerine dosya penceresini açar.
 2. `Dosya › Dışa aktar › Wave dosyası...` komutunu seçin. Diğer formatlar için aynı menüde `MP3 dosyası...`, `OGG dosyası...` ve `FLAC dosyası...` bulunur.
 3. `Aralık` ayarını `Şarkı (Playlist)` yapın. Diğer seçenekler `Geçerli pattern` ve `Playlist seçimi` seçenekleridir.
 4. Diğer seçenekleri olduğu gibi bırakın.

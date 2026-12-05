@@ -10,6 +10,7 @@
 // always work.
 
 #include "core/ModifierMap.h"
+#include "core/OsKeys.h"
 
 #include <array>
 #include <cstdint>
@@ -55,8 +56,8 @@ struct Chord
 
 // "Ctrl+Shift+F4", "Alt+Up", "Numpad +", "Space"... (English key names, used in the JSON file and menus)
 std::string toString (const Chord& chord);
-// toString for the screen: on macOS with FL-for-Mac's key names (Ctrl -> ⌘, Alt -> ⌥; core/ModifierMap.h). The saved
-// keymap always uses toString.
+// toString for the screen, as the platform's menus write the key (issue #393, core/KeyText.h chordLabel): on macOS Apple's
+// style with FL-for-Mac's keys ("⇧⌘F": Ctrl -> ⌘, Alt -> ⌥). The saved keymap always uses toString.
 std::string displayString (const Chord& chord);
 std::optional<Chord> parseChord (const std::string& text);
 
@@ -71,6 +72,9 @@ struct Action
     Context context;
     std::vector<Chord> defaults;
     bool whilePiano = false; // a plain printable key that keeps working while the typing piano is on
+    // the focused panel takes the key before the typing piano plays it (FL 2026's Playlist 7 / 8 / 9: its KeyDown pitches or
+    // reverses the selected clips and consumes the key, with the typing keyboard on too; live check and REA round 190so)
+    bool beforePiano = false;
 };
 
 // The built-in actions with LYNX's default chords.
@@ -164,7 +168,14 @@ constexpr int letterOfKeyCode (int code) noexcept
 class KeyMap
 {
 public:
-    KeyMap(); // the defaults
+    KeyMap(); // the defaults of oskeys::keymapPlatform()
+    // Issue #378 (round 190uk): the defaults of platform `p` (core/OsKeys.h): FL's keys, those the platform keeps moved (FL
+    // for Mac's ⌥⌘Q for Quick quantize, else Shift added, else none)
+    explicit KeyMap (oskeys::Platform p);
+    oskeys::Platform platform() const noexcept { return plat; }
+    // A key of the user's own (not a default) on any action, in any place: macOS's reserved keys go to the system unless
+    // the user gave one to an action himself
+    bool userBinds (const Chord& chord) const;
 
     // Action triggered by `chord` with `focus` focused; "" for none. `typingPiano`: the piano is on.
     std::string find (const Chord& chord, Context focus, bool typingPiano) const;
@@ -178,6 +189,8 @@ public:
     // runs it before the panels' own keys, so a key you chose always does what you chose (issue #12: Metronome on
     // 'C' did nothing because the focused Playlist took 'C' for its Knife).
     std::string findUserBound (const Chord& chord, Context focus, bool typingPiano) const;
+    // round 190so: the focused panel's action marked beforePiano that has `chord` ("" = none)
+    std::string findBeforePiano (const Chord& chord, Context focus) const;
     // The actions of the other places (global vs a panel) bound to `chord` too: where both apply, the user's own key
     // wins over a default one, else the panel's (the Shortcut manager tells which).
     std::vector<std::string> shadowedBy (const Chord& chord, const std::string& actionId) const;
@@ -214,7 +227,9 @@ public:
 
     // Overrides from a JSON object {"action.id": "Ctrl+L", "other.id": ["F4", "Shift+F4"], "x": ""}.
     // Unknown ids and unreadable chords are reported in `errors` and skipped. Returns false if the
-    // text is not a JSON object.
+    // text is not a JSON object. "$keymap": the file's version (round 190uk: 2). A file without it (an older LYNX's) that
+    // gives an action exactly FL's default keys where this platform's defaults differ (an early LYNX wrote every action)
+    // leaves that action at this platform's defaults: a default key the platform keeps moves; the user's own keys stay.
     bool loadJson (const std::string& json, std::vector<std::string>* errors = nullptr);
     std::string toJson() const; // every action with its current chords
 
@@ -222,7 +237,8 @@ public:
     // a panel's binding wins over a global one there, so those don't clash).
     std::vector<std::string> actionsWith (const Chord& chord, Context context, const std::string& except = {}) const;
     bool isDefault (const std::string& actionId) const;
-    // Only the actions whose chords differ from the defaults, as loadJson reads them (what keys.json keeps).
+    // Only the actions whose chords differ from the defaults, as loadJson reads them (what keys.json keeps), after
+    // "$keymap": 2 when there is one.
     std::string overridesJson() const;
 
     // Pairs of actions bound to the same chord in overlapping contexts (for the help sheet / tests).
@@ -238,7 +254,14 @@ public:
     };
     std::vector<Binding> functionKeyBindings() const;
 
+    static constexpr int fileVersion = 2; // keys.json's "$keymap" (round 190uk)
+
 private:
+    oskeys::Platform plat;
+    std::vector<std::vector<Chord>> platDefaults; // parallel to actions(): FL's defaults on this platform
+    std::vector<Chord> movedTaken; // keys moved here for this platform that one of the user's own bindings already uses
+    void refreshMoved();
+    bool loading = false; // (loadJson: one refreshMoved at the end)
     std::vector<std::vector<Chord>> chords; // parallel to actions()
     bool flFile = false;
     bool ctrlNTakenByUser = false; // (set by setFlFileKeys: one of the user's own bindings uses Ctrl+N)
@@ -273,7 +296,7 @@ namespace sheet
     // The row's keys with `map`: each shown action's first key; keys with the same modifiers joined ("Ctrl+A/C/X/V",
     // "Alt+Up/Down", "Numpad +/-"), four or more in a row as a range ("1..0"), the groups apart with " / "; the gesture
     // first ("Selector / Up/Down"; `gesture`: its translation, else the English one). An action without a key is left out.
-    // On macOS (`os`) with FL-for-Mac's key names.
+    // On macOS (`os`) with FL-for-Mac's keys in Apple's style ("⌘A/C/X/V", "⌥↑/↓"; issue #393).
     std::string keysText (const Row& row, const KeyMap& map, modmap::Os os = modmap::hostOs(), const std::string* gesture = nullptr);
 }
 

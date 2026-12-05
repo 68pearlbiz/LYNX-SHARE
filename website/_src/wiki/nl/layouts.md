@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![De Clipstart-lay-out: links een raster van clips en scènes, rechts de Picker en de Playlist](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Als je een Live-set opent, komen de Session-clips en scènes ervan met hun lance
 
 `Beeld › Lay-outstijl › Eenvoudige lay-out` is één venster met de tracks en de tijdlijn, in de stijl van BandLab en FL Studio Mobile, en past goed bij een eerste song. `Beeld › Spoordock` toont onder de tijdlijn een dock voor de geselecteerde track, met de tabs `Effecten`, `Instrument`, `Klavier` en `Editor`. In deze lay-out heeft het menu `Help` de items `Tour van het eerste nummer` en `Welkomstscherm...`, dat een eerste song in zeven stappen, een demosong of een leeg project aanbiedt. Zie [Simple-lay-out](/wiki/simple-layout/).
 
-`Songtekst en notities` en `Referentie-afstemming...` in het menu `Beeld`, en `Heldere stem` in het menu van een Mixer-insert, zijn er in elke lay-out. In de Simple-lay-out zit `Heldere stem` ook in het menu van een track.
+`Songtekst`, `Notities` en `Referentie-afstemming...` in het menu `Beeld`, en `Heldere stem` in het menu van een Mixer-insert, zijn er in elke lay-out. In de Simple-lay-out zit `Heldere stem` ook in het menu van een track.
 
 ## Terugschakelen
 
@@ -78,6 +78,7 @@ Kies `Beeld › Lay-outstijl › Pattern-lay-out (standaard)`. De vensterindelin
 - Vervolgacties bestaan voor clips, niet voor scènes.
 - Automatiseringsbanen die je in de Clipstart-lay-out met de hand inschakelt blijven niet behouden als je teruggaat.
 - Als de Pattern-lay-out is gekozen, wordt niets van het raster geladen.
+- In de Clipstart-lay-out speelt de song door na zijn laatste clip, zoals het Arrangement van Ableton Live, zodat gestarte clips blijven spelen. Met het loopgebied aan herhaalt hij. De Pattern- en de Eenvoudige lay-out gaan aan het einde van de song terug naar het begin, zoals FL Studio.
 
 ## Gerelateerd
 

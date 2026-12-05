@@ -59,7 +59,7 @@ lang=pick(q)||pick(saved);
 if(!lang){var nl=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language];for(var i=0;i<nl.length&&!lang;i++)lang=pick(nl[i]);}
 lang=lang||"en";
 if(q&&pick(q))try{localStorage.setItem("lynx-lang",lang);}catch(e){}
-window.LYNX_LANG=lang;window.LYNX_V="d4545759";
+window.LYNX_LANG=lang;window.LYNX_V="43f3dd22";
 var F={"ja":"JP","ko":"KR","zh-Hans":"SC","zh-Hant":"TC"};
 (window.LYNX_FONT=function(l){if(!F[l]||document.getElementById("cjk-"+l))return;var k=document.createElement("link");k.id="cjk-"+l;k.rel="stylesheet";
   k.href="https://fonts.googleapis.com/css2?family=Noto+Sans+"+F[l]+":wght@400;500;700&display=swap";document.head.appendChild(k);})(lang);
@@ -77,7 +77,7 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/site.css?v=d4545759">
+<link rel="stylesheet" href="/assets/site.css?v=43f3dd22">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -109,6 +109,7 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
 ./LYNX-*.AppImage</code></pre>
 <p>Some distributions need libfuse2 to run AppImages (<code>libfuse2</code> on Ubuntu 22.04, <code>libfuse2t64</code> on 24.04, <code>fuse2</code> on Arch, <code>fuse-libs</code> on Fedora). On the first start the setup wizard offers to add LYNX SHARE to the applications menu and to open <code>.lynx</code> files with it. You can switch that later in <code>Options › General settings...</code>, or from a terminal with <code>./LYNX-*.AppImage --menu-entry on</code> (or <code>off</code>).</p>
 <p>If you would rather not install libfuse2, use <code>LYNX-&lt;version&gt;-linux-x86_64.tar.gz</code>: extract it and run <code>./install.sh</code>. That installs LYNX SHARE for your user under <code>~/.local</code> with a menu entry, an icon and the <code>.lynx</code> file type.</p>
+<p>A Flatpak can be built from the same <code>.tar.gz</code> with <code>resources/linux/com.lynx_share.LYNX.flatpak.yml</code> in the source (contributed by TheAifam5). It is not on Flathub yet, so you build it yourself and build it again for each release. It uses PipeWire or JACK through PipeWire, MIDI through the ALSA sequencer, and finds plugins in your home folder and those installed as LinuxAudio Flatpak extensions. The steps are in <a href="https://github.com/Ka1-S/LYNX-SHARE/blob/main/docs/LINUX.md#flatpak">docs/LINUX.md</a>.</p>
 <h2 id="where-settings-are-kept">Where settings are kept</h2>
 <div class="tablewrap"><table><thead><tr><th>System</th><th>Settings folder</th></tr></thead><tbody><tr><td>Windows</td><td><code>%APPDATA%\LYNX</code></td></tr><tr><td>macOS</td><td><code>~/Library/Application Support/LYNX</code></td></tr><tr><td>Linux</td><td><code>~/.config/LYNX</code> (or under <code>$XDG_CONFIG_HOME</code>)</td></tr></tbody></table></div>
 <p>The folder holds your options, the chosen language (<code>language.txt</code>), your shortcuts (<code>keys.json</code>), your plugin folders (<code>plugin-folders.txt</code>) and the list of scanned plugins (<code>plugins.xml</code>).</p>
@@ -131,8 +132,8 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
   <p class="legal" data-i18n="legal">LYNX SHARE is an independent project, not affiliated with or endorsed by Image-Line, Ableton or BandLab. FL Studio and FL Studio Mobile are trademarks of Image-Line Software; Ableton and Live are trademarks of Ableton AG; BandLab is a trademark of BandLab Technologies.</p>
 </div></footer>
 <script>window.LYNX_EN={"dl.yours":"Your system","aria.step":"{0}, step {1}","ws.none":"Nothing found","ws.ph":"Search the wiki"};</script>
-<script src="/assets/site.js?v=d4545759" defer></script>
-<script src="/assets/wiki.js?v=d4545759" defer></script>
-<script src="/assets/motion.js?v=d4545759" defer></script>
+<script src="/assets/site.js?v=43f3dd22" defer></script>
+<script src="/assets/wiki.js?v=43f3dd22" defer></script>
+<script src="/assets/motion.js?v=43f3dd22" defer></script>
 </body>
 </html>

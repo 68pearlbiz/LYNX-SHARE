@@ -18,11 +18,11 @@ TEST (extras190qk_default_lists)
         CHECK (ids.count (id) == 1 && named.insert (id).second);
     for (const auto id : extras::onInFlExact)
         CHECK (ids.count (id) == 1 && extras::defaultOnBefore0132 (id)); // FL's own: on before 0.1.32 already
-    CHECK (std::size (extras::onSince0132) == 14); // (round 190rs: playlist.routingHints)
+    CHECK (std::size (extras::onSince0132) == 13); // (round 190rs: playlist.routingHints; round 190ti: PR #268's veil off, #360)
     // the five turned on are views only (none changes a key, click, file or sound; rollup 0.1.32 step 2 added PR #268's
     // veil; round 190ro took round 190qh's two Mixer views and PR #267's veil out again, below)
     for (const auto* id : { "pianoRoll.chordHighlight", "playlist.trackInserts",
-                            "simple.projectName", "controlBar.liveScale", "playlist.darkenMutedTracks" })
+                            "simple.projectName", "controlBar.liveScale" })
         CHECK (extras::defaultOn (id) && ! extras::defaultOnBefore0132 (id) && ! extras::flExactOn (id));
     // rollup 0.1.32 step 3, the owner's decisions: #287's MIDI drop (FL ignores a .mid dropped there), #238's track colors
     // and round 190qi's LYNX-only plugin / Browser lists are on too; FL-exact turns them off
@@ -35,7 +35,7 @@ TEST (extras190qk_default_lists)
                             "playlist.routingHints" })
         CHECK (extras::defaultOn (id) && ! extras::defaultOnBefore0132 (id) && ! extras::flExactOn (id));
     // the ones that change a gesture, a shortcut, a file or the sound stay off
-    for (const auto* id : { "playlist.wheelZones", "editing.tempTools", "transport.wToStart", "detail.windowKey", "editing.muteKeyToggles",
+    for (const auto* id : { "playlist.wheelZones", "editing.tempTools", "transport.wToStart", "detail.windowKey", "editing.muteKeyToggles", "editing.plainArrowsMove",
                             "playlist.rulerSeeksAnyTool", "playlist.rangeEdits", "playlist.headerWidth", "playlist.pointerClick",
                             "project.linkTracks", "mixer.followPlaylist",
                             "mixer.keepLostLinks", "record.lastLoopPassPlays", "playlist.clipLanesFolded", "mixer.loudness", "midi.gamepad",
@@ -43,6 +43,7 @@ TEST (extras190qk_default_lists)
                             "playlist.shadeFadedAudio", "general.hoverValues", // (visual, but over the paint / idle CPU gates)
                             // rollup 0.1.32 step 2: rounds 190qo, 190qr, 190ld's audio editor wheel, 190qg's Grouped toolbar
                             "file.alwaysCollect", "export.noDialog", "editing.zoomAtSongPosition",
+                            "file.saveWindowAlways", // round 190ue (PR #373): FL's Save as... of a saved project is the file dialog
                             "export.doneSound", "export.doneWindow", "audioEditor.wheelScrolls", "toolbar.grouped",
                             "editing.zoomKeysLynx", // round 190ro (D-2): FL 2026 zooms around the pointer, a second Shift+5 does nothing
                             // round 190ro (EXTRAS-2.md OFF-1): 19 px off every FL Mixer fader and meter, +1.6 % a column
@@ -50,7 +51,13 @@ TEST (extras190qk_default_lists)
                             // round 190ro: +17.7 % / +24.5 % a Playlist frame with a track selected (0.1.33: a cached veil)
                             "playlist.dimUnselectedTracks",
                             // round 190se (issue #323): FL 2026's double click on a sample only previews it
-                            "browser.doubleClickAdds" })
+                            "browser.doubleClickAdds",
+                            // round 190sr (issue #320): FL 2026's Alt+click on a slot opens the effect
+                            "mixer.altClickDeletes",
+                            // round 190sr (issue #273): FL 2026's Select tool only selects
+                            "editing.selectToolResizes",
+                            // round 190up (PR #384): FL 2026's Shift adds in stretch mode with Draw, toggles with Select
+                            "pianoRoll.shiftSelectsInDraw" })
         CHECK (! extras::defaultOn (id) && ! extras::flExactOn (id));
     // FL-exact: FL's own two on, the stretched clips' loop (issue #25) off
     CHECK (extras::flExactOn ("general.escCloses") && extras::flExactOn ("general.startPage"));
@@ -154,11 +161,28 @@ TEST (extras190ro_dim_unselected_off_again)
     CHECK (! extras::defaultOn ("playlist.dimUnselectedTracks") && ! extras::defaultOnBefore0132 ("playlist.dimUnselectedTracks"));
     std::vector<std::string> followed { "dimUnselectedTracks=1", "darkenMutedTracks=1", "extrasUserSet=playlist.trackInserts" };
     extras::followDefaults (followed);
-    CHECK (followed[0] == "dimUnselectedTracks=0" && followed[1] == "darkenMutedTracks=1");
+    CHECK (followed[0] == "dimUnselectedTracks=0" && followed[1] == "darkenMutedTracks=0"); // (#360: off since round 190ti)
     std::vector<std::string> chosen { "dimUnselectedTracks=1", "extrasUserSet=playlist.dimUnselectedTracks" };
     extras::followDefaults (chosen);
     CHECK (chosen[0] == "dimUnselectedTracks=1" && extras::userSet().count ("playlist.dimUnselectedTracks") == 1);
     extras::userSet().clear();
     CHECK (extras::noteUserChoices ("\ndimUnselectedTracks=1") == "\nextrasUserSet=playlist.dimUnselectedTracks");
+    extras::userSet() = kept;
+}
+
+// Issue #360 (round 190ti): PR #268's "Darken switched-off tracks" is off by default (FL 2026 greys only the clips and header
+// plates of the tracks a solo or an LED switches off, live check 11-30). A 0.1.32 profile that never switched it follows the
+// new off; one whose user switched it keeps the choice.
+TEST (extras190ti_darken_switched_off_tracks_off)
+{
+    using namespace lynx;
+    const auto kept = extras::userSet();
+    CHECK (! extras::defaultOn ("playlist.darkenMutedTracks") && ! extras::defaultOnBefore0132 ("playlist.darkenMutedTracks"));
+    std::vector<std::string> followed { "darkenMutedTracks=1", "extrasUserSet=playlist.trackInserts" };
+    extras::followDefaults (followed);
+    CHECK (followed[0] == "darkenMutedTracks=0");
+    std::vector<std::string> chosen { "darkenMutedTracks=1", "extrasUserSet=playlist.darkenMutedTracks" };
+    extras::followDefaults (chosen);
+    CHECK (chosen[0] == "darkenMutedTracks=1");
     extras::userSet() = kept;
 }

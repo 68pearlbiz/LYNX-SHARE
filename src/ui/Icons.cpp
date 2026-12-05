@@ -618,6 +618,29 @@ Shape make (Icon icon)
             polyline (st, { { 6.0f, 7.0f }, { 11.0f, 12.0f }, { 6.0f, 17.0f } });
             polyline (st, { { 13.0f, 7.0f }, { 18.0f, 12.0f }, { 13.0f, 17.0f } });
             break;
+        case Icon::pin: // round 190ss: a push pin, its head, the collar and the needle
+            st.addRoundedRectangle (8.5f, 3.5f, 7.0f, 7.0f, 2.0f);
+            line (st, 6.0f, 13.0f, 18.0f, 13.0f);
+            line (st, 9.5f, 10.5f, 8.0f, 13.0f);
+            line (st, 14.5f, 10.5f, 16.0f, 13.0f);
+            line (st, 12.0f, 13.0f, 12.0f, 20.5f);
+            break;
+        case Icon::locate: // round 190tc: an arrow pointing into a ring open on its left (where a target link's control is)
+        {
+            juce::Path ring;
+            ring.addCentredArc (14.0f, 12.0f, 7.0f, 7.0f, 0.0f, 0.75f, 5.53f, true);
+            st.addPath (ring);
+            line (st, 3.0f, 12.0f, 12.5f, 12.0f);
+            juce::Path head;
+            head.addTriangle (10.0f, 8.5f, 10.0f, 15.5f, 14.0f, 12.0f);
+            fi.addPath (head);
+            break;
+        }
+        case Icon::clock: // round 190ss: a dial with its two hands
+            st.addEllipse (3.5f, 3.5f, 17.0f, 17.0f);
+            line (st, 12.0f, 12.0f, 12.0f, 7.0f);
+            line (st, 12.0f, 12.0f, 15.5f, 14.0f);
+            break;
         case Icon::search: // round 190on: a lens and its handle
             st.addEllipse (4.0f, 4.0f, 12.0f, 12.0f);
             line (st, 14.3f, 14.3f, 20.0f, 20.0f);
@@ -1126,6 +1149,8 @@ void IconButton::mouseDown (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu() && onRightClick != nullptr)
         return; // handled on mouse up, without pressing the button
+    if (e.mods.isMiddleButtonDown() && onMiddleClick != nullptr)
+        return; // (round 190ss: on mouse up too, without pressing the button)
 
     juce::Button::mouseDown (e);
 }
@@ -1136,6 +1161,12 @@ void IconButton::mouseUp (const juce::MouseEvent& e)
     {
         if (getLocalBounds().contains (e.getPosition()))
             onRightClick();
+        return;
+    }
+    if (e.mods.isMiddleButtonDown() && onMiddleClick != nullptr)
+    {
+        if (getLocalBounds().contains (e.getPosition()))
+            onMiddleClick();
         return;
     }
 
@@ -1289,7 +1320,7 @@ void IconButton::paintLook (juce::Graphics& g, bool highlighted, bool down)
     }
     g.setColour (fg);
     g.setFont (f);
-    g.drawFittedText (text, content.toNearestInt(), icon == Icon::none ? juce::Justification::centred : juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText (text, content.toNearestInt(), icon == Icon::none ? juce::Justification::centred : juce::Justification::centredLeft, 1, 1.0f);
 }
 
 // Round 190ki: whether the FL tiles' bodies come from the parent's atlas. LYNX_TILE_MODE=2: everywhere (opt-in on the
@@ -1424,10 +1455,9 @@ void IconButton::paintFlTile (juce::Graphics& g, bool highlighted, bool down)
     }
     else if (h > 0.0f)
     {
-        if (hoverShowsOn) // a switch: its "on" look, a little lighter
+        if (hoverShowsOn) // a switch: an outline only, so hover cannot read as "on" (owner 2026-12-02)
         {
-            fill = fill.interpolatedWith (colour::accentMuted, 0.7f * h);
-            edge = edge.interpolatedWith (fill.overlaidWith (colour::accent.withAlpha (0.5f)), h);
+            edge = edge.interpolatedWith (colour::accent, h);
         }
         else
         {
@@ -1648,9 +1678,9 @@ void IconButton::paintButtonBody (juce::Graphics& g, bool highlighted, bool down
         state.fill = onColour.withMultipliedAlpha (0.5f);
     else if (enabled && ! on && ! down && isSwitch && flat && ownOn)
     {
-        // the preview of this switch's own "on" look (bg6 with a red icon, a wash)
-        state.fill = onColour.withMultipliedAlpha (0.7f * h);
-        state.edge = iconOnColour.withAlpha (0.5f * h);
+        // hover: an accent outline only, so it cannot read as "on" (owner 2026-12-02: the 70 % wash looked pressed)
+        state.fill = juce::Colours::transparentBlack;
+        state.edge = iconOnColour.withAlpha (0.7f * h);
     }
 
     // the icon / text: as at rest before (a light grey), towards white under the mouse, towards the "on" colour on a switch
@@ -1702,7 +1732,7 @@ void IconButton::paintButtonBody (juce::Graphics& g, bool highlighted, bool down
     content.removeFromLeft (gap);
     g.setColour (fg);
     g.setFont (font);
-    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 0.85f);
+    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
 }
 
 juce::String flTileCacheSelfTest()

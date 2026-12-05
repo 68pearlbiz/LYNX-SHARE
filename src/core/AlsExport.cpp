@@ -1,6 +1,7 @@
 #include "core/Sections.h"
 #include "core/AlsExport.h"
 #include "core/TrackVersions.h"
+#include "core/MixerOps.h"
 #include "core/NoteConditions.h"
 #include "core/ClipEnvelope.h"
 
@@ -1924,7 +1925,7 @@ struct Exporter
         {
             const auto cur = std::clamp (song.currentPattern, 0, (int) song.patterns.size() - 1);
             patternModeClip.pattern = cur;
-            patternModeClip.length = std::max<std::int64_t> (song.patterns[(std::size_t) cur].lengthTicks, song.barTicks());
+            patternModeClip.length = std::max<std::int64_t> (song.patterns[(std::size_t) cur].setLength(), song.barTicks()); // (round 190uf: setLength)
             patternClips.push_back (&patternModeClip);
             note ("The song had no Playlist clips: the current pattern is exported at the start");
         }
@@ -2642,6 +2643,16 @@ AlsExportResult exportAls (const Song& input, const AlsExportOptions& options)
         stripped = input;
         const auto n = trackversions::keepActiveOnly (*stripped);
         result.notes.push_back ("Track versions: " + std::to_string (n) + " version(s) that are not active left out (each track is written as the version it plays)");
+    }
+    // round 190to (item 96): FL's per-insert effects switch. Live has no switch for a track's whole device chain (only each
+    // device's own On), so an insert whose effects are switched off is written with every device off: the set sounds as
+    // LYNX plays it, the devices' own switches are not kept
+    if (mixerops::anyEffectsSwitchedOff (stripped ? *stripped : input))
+    {
+        if (! stripped)
+            stripped = input;
+        const auto off = mixerops::foldEffectsSwitch (*stripped);
+        result.notes.push_back ("Effects switched off on " + std::to_string (off.size()) + " insert(s): written with every device off (Live has no switch for a track's whole device chain)");
     }
     const auto& song = stripped ? *stripped : input;
     Exporter e { song, options, sk, result, false, {} };

@@ -1,6 +1,7 @@
 #include "core/SimpleTracks.h"
 #include "core/TrackClips.h"
 #include "core/SimplePads.h"
+#include "core/FadeDefaults.h"
 
 #include <algorithm>
 #include <cctype>
@@ -120,6 +121,7 @@ Result addAudio (Song& song, int track, const Request& request)
         clip.track = track;
         clip.start = std::max<std::int64_t> (0, request.start);
         clip.length = request.audioBeats > 0.0f ? std::max<std::int64_t> (1, std::llround ((double) request.audioBeats * ppq)) : request.audioLength;
+        fadedefaults::onImported (clip, song.bpm); // round 190tr (#349, off by default)
         song.playlist.push_back (clip);
         projectkey::retuneClip (song.playlist.back(), song, projectkey::get (song)); // (moved to the project key)
         song.mode = PlayMode::song;
@@ -136,7 +138,10 @@ void placeInstrumentNotes (Song& song, int track, int channel, const std::string
     if (request.pattern)
         pattern = *request.pattern;
     else
+    {
         pattern.lengthTicks = (std::int64_t) request.emptyBars * song.barTicks();
+        pattern.draftLength = true; // (round 190uf: bars to write into; once written, the notes' length)
+    }
     pattern.name = name;
     pattern.colour = colour;
     pattern.trackClip = trackclips::owns (song, track); // (round 190ne: the track's own clip, core/TrackClips.h)
@@ -347,6 +352,20 @@ int nextEmptyTrack (const Song& song)
     return -1;
 }
 
+int appendTrack (const Song& song)
+{
+    int last = -1;
+    song.forEachClipList ([&last] (const std::vector<Clip>& clips) {
+        for (const auto& c : clips)
+            if (c.track >= 0 && c.track < playlistTrackCount)
+                last = std::max (last, c.track);
+    });
+    for (int t = std::min ((int) song.playlistTracks.size(), playlistTrackCount); --t > last;)
+        if (song.playlistTracks[(std::size_t) t].mode != PlaylistTrackMode::unassigned || ! song.playlistTracks[(std::size_t) t].name.empty())
+            last = t;
+    return last + 1 < playlistTrackCount ? last + 1 : nextEmptyTrack (song);
+}
+
 bool anyTrack (const Song& song)
 {
     bool any = false;
@@ -364,7 +383,7 @@ int rowsShown (const Song& song, int rows)
     for (int t = (int) song.playlistTracks.size(); --t > last;)
         if (song.playlistTracks[(std::size_t) t].mode != PlaylistTrackMode::unassigned || ! song.playlistTracks[(std::size_t) t].name.empty())
             last = t;
-    return std::clamp (std::max (last, nextEmptyTrack (song)) + 1, 1, std::max (1, rows));
+    return std::clamp (std::max (last, appendTrack (song)) + 1, 1, std::max (1, rows));
 }
 
 double tempoInName (const std::string& name, bool* explicitBpm)
@@ -422,7 +441,7 @@ float loopBeats (const std::string& name, double seconds, float acidBeats, Meter
 
 Result addTrack (Song& song, const Request& request)
 {
-    const auto track = nextEmptyTrack (song);
+    const auto track = appendTrack (song); // (round 190uq: under the last track, where the round "+" is; was the first empty one)
     if (track < 0)
         return failed (Error::noFreeTrack);
 
@@ -909,6 +928,7 @@ int ensurePattern (Song& song, int track, int bars, bool* made)
     pattern.name = ! t.name.empty() ? t.name : song.channels[(std::size_t) t.channel].name;
     pattern.colour = song.channels[(std::size_t) t.channel].colour;
     pattern.lengthTicks = (std::int64_t) std::max (1, bars) * song.barTicks();
+    pattern.draftLength = true; // (round 190uf: bars to write into; once written, the notes' length)
     pattern.trackClip = trackclips::owns (song, track); // (round 190ne)
     song.patterns.push_back (std::move (pattern));
     Clip clip;

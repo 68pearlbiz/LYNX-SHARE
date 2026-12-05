@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![El diseño de lanzamiento de clips: una cuadrícula de clips y escenas a la izquierda, el Selector y la Playlist a la derecha](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Cuando abres un set de Live, sus clips y escenas de Session pasan a la cuadrícu
 
 `Ver › Estilo de diseño › Diseño simple` es una sola ventana con las pistas y la línea de tiempo, al estilo de BandLab y FL Studio Mobile, y va bien para una primera canción. `Ver › Panel de la pista` muestra bajo la línea de tiempo un panel para la pista seleccionada, con las pestañas `Efectos`, `Instrumento`, `Teclado` y `Editor`. En este diseño, el menú `Ayuda` tiene `Tour de la primera canción` y `Pantalla de bienvenida...`, que ofrece una primera canción en siete pasos, una canción de demostración o un proyecto vacío. Mira [Diseño Simple](/wiki/simple-layout/).
 
-`Letra y notas` y `Igualar a la referencia...` en el menú `Ver`, y `Voz limpia` en el menú de un insert del Mixer, están en todos los diseños. En el diseño simple, `Voz limpia` también está en el menú de una pista.
+`Letra`, `Notas` y `Igualar a la referencia...` en el menú `Ver`, y `Voz limpia` en el menú de un insert del Mixer, están en todos los diseños. En el diseño simple, `Voz limpia` también está en el menú de una pista.
 
 ## Volver atrás
 
@@ -78,6 +78,7 @@ Elige `Ver › Estilo de diseño › Diseño Patrón (predeterminado)`. Vuelve e
 - Las follow actions existen para clips, no para escenas.
 - Los carriles de automatización activados a mano en el diseño de lanzamiento de clips no se conservan al volver.
 - Con el diseño Patrón seleccionado, no se carga nada de la cuadrícula.
+- En el diseño de lanzamiento de clips la canción sigue sonando más allá de su último clip, como el Arrangement de Ableton Live, así que los clips lanzados siguen sonando. Con la región de bucle activada, hace bucle. Los diseños Patrón y Simple vuelven al principio al final de la canción, como FL Studio.
 
 ## Relacionado
 

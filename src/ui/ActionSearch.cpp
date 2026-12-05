@@ -3,7 +3,10 @@
 
 #include "platform/Paths.h"
 #include "ui/I18n.h"
+#include "ui/Icons.h" // (round 190ss: the pin)
 #include "ui/Theme.h"
+#include "ui/KeyText.h" // round 190uv (issue #395: the footer's keys)
+#include "ui/TextCache.h"
 
 namespace lynx
 {
@@ -45,6 +48,27 @@ std::vector<actionsearch::Entry> actionSearchEntries (const keys::KeyMap& map)
     return out;
 }
 
+juce::String englishMenuPath (const juce::String& shownPath)
+{
+    juce::StringArray parts;
+    auto rest = shownPath;
+    for (auto at = rest.indexOf (" > "); at >= 0; at = rest.indexOf (" > "))
+    {
+        parts.add (rest.substring (0, at));
+        rest = rest.substring (at + 3);
+    }
+    parts.add (rest);
+    for (auto& part : parts)
+    {
+        part = part.trim();
+        auto key = i18n::english (part);
+        if (key == part && part.containsChar ('&')) // (a menu mnemonic's marker: the key has none)
+            key = i18n::english (part.removeCharacters ("&"));
+        part = key;
+    }
+    return parts.joinIntoString (" > ");
+}
+
 void addMenuItems (std::vector<PaletteItem>& out, const juce::PopupMenu& menu, const juce::String& path, const juce::String& skipSection)
 {
     bool skipping = false;
@@ -82,9 +106,10 @@ void addMenuItems (std::vector<PaletteItem>& out, const juce::PopupMenu& menu, c
             continue;
         PaletteItem p;
         p.entry.kind = actionsearch::Kind::menu;
-        p.entry.id = utf8 ("menu:" + path + " > " + text);
+        // round 190ss: the id is the item's English path, so a pin or a recent entry outlives a change of language
+        p.entry.id = utf8 ("menu:" + englishMenuPath (path + " > " + text));
         p.entry.text = utf8 (text);
-        p.entry.english = p.entry.text;
+        p.entry.english = utf8 (i18n::english (text));
         p.entry.where = utf8 (path);
         p.entry.keys = utf8 (keysText);
         p.entry.enabled = item.isEnabled;
@@ -98,6 +123,18 @@ void addMenuItems (std::vector<PaletteItem>& out, const juce::PopupMenu& menu, c
         };
         out.push_back (std::move (p));
     }
+}
+
+std::function<void (juce::PopupMenu&, const actionsearch::Entry&)>& ActionSearchOverlay::rowMenuHook()
+{
+    static std::function<void (juce::PopupMenu&, const actionsearch::Entry&)> hook;
+    return hook;
+}
+
+std::function<bool (const std::string&)>& ActionSearchOverlay::pinnedHook()
+{
+    static std::function<bool (const std::string&)> hook;
+    return hook;
 }
 
 std::vector<std::string>& ActionSearchOverlay::recentIds()
@@ -114,6 +151,125 @@ std::vector<std::string>& ActionSearchOverlay::recentIds()
     return ids;
 }
 
+// Issue #395 (round 190uv, stabbing-emoji): the palette's footer. The action first, then its key as a key cap (the hint bar's
+// and the quick tips' caps: bg4, the strong border, small corners), the keys as the platform writes them (macOS ↑ / ↓, ↩, ⎋;
+// core/KeyText.h); the item count apart on the right ("1539 items", "1 item"). A message (an item that can't run) takes the
+// footer's place until the next search.
+class PaletteFooter final : public juce::Component
+{
+public:
+    void setCount (int n)
+    {
+        count = n;
+        message.clear();
+        repaint();
+    }
+    void setMessage (const juce::String& m)
+    {
+        message = m;
+        repaint();
+    }
+
+    // the keys' line: words and key caps in the translation's order ({0} {1} {2} are the caps)
+    struct Part
+    {
+        juce::String text;
+        bool key = false;
+    };
+    static std::vector<Part> keyParts()
+    {
+        using lynx::keytext::displayOs;
+        using lynx::keytext::keyName;
+        const juce::String keysText[] = { juce::String::fromUTF8 ((keyName (keys::up, displayOs()) + " / " + keyName (keys::down, displayOs())).c_str()),
+                                          juce::String::fromUTF8 (keyName (keys::enter, displayOs()).c_str()),
+                                          juce::String::fromUTF8 (keyName (keys::escape, displayOs()).c_str()) };
+        std::vector<Part> parts;
+        auto rest = tr ("Pick: {0}   Run: {1}   Close: {2}");
+        while (rest.isNotEmpty())
+        {
+            const auto open = rest.indexOfChar ('{');
+            const auto close = open >= 0 ? rest.indexOfChar (open, '}') : -1;
+            const auto n = close > open + 1 ? rest.substring (open + 1, close).getIntValue() : -1;
+            if (open < 0 || close < 0 || n < 0 || n > 2)
+            {
+                parts.push_back ({ rest, false });
+                break;
+            }
+            if (open > 0)
+                parts.push_back ({ rest.substring (0, open), false });
+            parts.push_back ({ keysText[n], true });
+            rest = rest.substring (close + 1);
+        }
+        return parts;
+    }
+    juce::String countText() const { return count == 1 ? tr ("1 item") : tr ("{0} items", { juce::String (count) }); }
+    // "Pick: [↑ / ↓]   Run: [↩]   Close: [⎋] | 1539 items" (checks); the message when one shows
+    juce::String plainText() const
+    {
+        if (message.isNotEmpty())
+            return message;
+        juce::String out;
+        for (const auto& p : keyParts())
+            out << (p.key ? "[" + p.text + "]" : p.text);
+        return out + " | " + countText();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace theme;
+        const juce::Font textFont (font (type::small)), keyFont (font (type::caption - 1.0f, true));
+        auto r = getLocalBounds().toFloat();
+        if (message.isNotEmpty())
+        {
+            g.setFont (textFont);
+            g.setColour (colour::textSecondary);
+            g.drawFittedText (message, r.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
+            return;
+        }
+        // the count on the right
+        const auto counted = countText();
+        g.setFont (textFont);
+        g.setColour (colour::textSecondary);
+        const auto countWidth = textcache::stringWidth (textFont, counted) + 2.0f;
+        g.drawText (counted, r.removeFromRight (countWidth), juce::Justification::centredRight, false);
+        r.removeFromRight (12.0f);
+        // the actions and their keys
+        auto x = r.getX();
+        for (const auto& p : keyParts())
+        {
+            if (p.key)
+            {
+                const auto w = textcache::stringWidth (keyFont, p.text) + 10.0f;
+                if (x + w > r.getRight())
+                    break;
+                const auto cap = juce::Rectangle<float> (x, r.getY(), w, r.getHeight()).withSizeKeepingCentre (w, juce::jmin (r.getHeight(), keyFont.getHeight() + 5.0f));
+                g.setColour (colour::bg4);
+                g.fillRoundedRectangle (cap, radius::sm);
+                g.setColour (colour::borderStrong);
+                g.drawRoundedRectangle (cap.reduced (0.5f), radius::sm, 1.0f);
+                g.setColour (colour::textPrimary);
+                g.setFont (keyFont);
+                g.drawText (p.text, cap, juce::Justification::centred, false);
+                x += w;
+            }
+            else
+            {
+                const auto w = textcache::stringWidth (textFont, p.text);
+                if (x + w > r.getRight())
+                    break;
+                g.setColour (colour::textSecondary);
+                g.setFont (textFont);
+                g.drawText (p.text, juce::Rectangle<float> (x, r.getY(), w + 1.0f, r.getHeight()), juce::Justification::centredLeft, false);
+                x += w;
+            }
+        }
+    }
+
+private:
+    int count = 0;
+    juce::String message;
+};
+
 class ActionSearchOverlay::Panel final : public juce::Component, private juce::ListBoxModel
 {
 public:
@@ -126,7 +282,7 @@ public:
         field.setFont (theme::font (theme::type::body));
         field.onTextChange = [this] { refilter(); };
         field.onReturnKey = [this] { owner.runSelected(); };
-        field.onEscapeKey = [this] { owner.onClose ? owner.onClose() : void(); };
+        field.onEscapeKey = [this] { owner.close(); };
         field.onArrow = [this] (int delta) { step (delta); };
         addAndMakeVisible (field);
         list.setModel (this);
@@ -134,8 +290,6 @@ public:
         list.setColour (juce::ListBox::backgroundColourId, theme::colour::bg2);
         list.setWantsKeyboardFocus (false);
         addAndMakeVisible (list);
-        note.setFont (theme::font (theme::type::small));
-        note.setColour (juce::Label::textColourId, theme::colour::textSecondary);
         addAndMakeVisible (note);
         refilter();
     }
@@ -146,7 +300,7 @@ public:
         list.updateContent();
         list.selectRow (0);
         list.repaint();
-        note.setText (tr ("{0} item(s)   Up / Down: pick   Enter: run   Esc: close", { juce::String ((int) shown.size()) }), juce::dontSendNotification);
+        note.setCount ((int) shown.size()); // (issue #395: "Pick: [↑ / ↓]  Run: [↩]  Close: [⎋]", the count on the right)
     }
 
     void step (int delta)
@@ -172,9 +326,8 @@ public:
 
     void cannotRun (bool disabled)
     {
-        note.setText (disabled ? tr ("That item can't be used now (it is greyed in its menu too).")
-                               : tr ("That action can't run here: open or click its panel first."),
-                      juce::dontSendNotification);
+        note.setMessage (disabled ? tr ("That item can't be used now (it is greyed in its menu too).")
+                                  : tr ("That action can't run here: open or click its panel first."));
     }
 
     void paint (juce::Graphics& g) override
@@ -196,6 +349,10 @@ public:
     }
 
     void grabField() { field.grabKeyboardFocus(); }
+
+    // issue #387 (round 190ur): a click on the box's own area (its edge, the gaps between its parts) gives the keys back to
+    // its text box: typing goes on, Esc closes
+    void mouseDown (const juce::MouseEvent&) override { grabField(); }
     void setText (const juce::String& t)
     {
         field.setText (t, false);
@@ -273,9 +430,45 @@ private:
         g.setColour (e.keys.empty() ? theme::colour::textDisabled : theme::colour::textPrimary);
         g.drawText (e.keys.empty() ? juce::String::fromUTF8 ("\xe2\x80\x94") : juce::String::fromUTF8 (e.keys.c_str()), width - keysWidth, 0, keysWidth - 8, height,
                     juce::Justification::centredRight, true);
+        // round 190ss (#352): a pinned action shows the pin left of its place
+        if (auto& pinned = ActionSearchOverlay::pinnedHook(); pinned != nullptr && pinned (e.id))
+            icons::draw (g, Icon::pin, juce::Rectangle<float> ((float) (width - keysWidth - whereWidth - 26), (float) height * 0.5f - 8.0f, 16.0f, 16.0f),
+                         theme::colour::accent);
     }
 
     void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { owner.runSelected(); }
+
+    // round 190ss (#352): a right-click on a row: Run, then (issue #351, round 190sr) "Change shortcut..." on a key-map action,
+    // then the hooks' items (Pin to toolbar). One menu for both rounds (rollup 0.1.33 step 8)
+    void listBoxItemClicked (int row, const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu())
+            owner.showRowMenu (row);
+    }
+
+public:
+    juce::PopupMenu rowMenu (int row)
+    {
+        juce::PopupMenu menu;
+        if (! juce::isPositiveAndBelow (row, (int) shown.size()))
+            return menu;
+        list.selectRow (row);
+        const auto& e = entries[(std::size_t) shown[(std::size_t) row]];
+        menu.addItem (tr ("Run"), e.enabled, false, [safe = juce::Component::SafePointer<ActionSearchOverlay> (&owner)] {
+            if (safe != nullptr)
+                safe->runSelected();
+        });
+        if (e.kind == actionsearch::Kind::action)
+            menu.addItem (tr ("Change shortcut..."), owner.onChangeShortcut != nullptr, false, [this, id = e.id] {
+                if (owner.onChangeShortcut)
+                    owner.onChangeShortcut (id);
+            });
+        if (auto& hook = ActionSearchOverlay::rowMenuHook(); hook != nullptr)
+            hook (menu, e);
+        return menu;
+    }
+
+private:
 
     ActionSearchOverlay& owner;
     std::vector<PaletteItem> items;
@@ -283,15 +476,72 @@ private:
     std::vector<int> shown;
     Field field;
     juce::ListBox list;
-    juce::Label note;
+    PaletteFooter note;
 
     friend class ActionSearchOverlay;
 };
 
+juce::PopupMenu ActionSearchOverlay::rowMenuForCheck (int row) { return panel->rowMenu (row); }
+
+void ActionSearchOverlay::setQueryAndSelectForCheck (const juce::String& text, int row)
+{
+    panel->setText (text);
+    panel->list.selectRow (row);
+}
+
+juce::PopupMenu ActionSearchOverlay::rowMenuForSnapshot (int row) { return panel->rowMenu (row); }
+
+void ActionSearchOverlay::showRowMenu (int row)
+{
+    panel->rowMenu (row).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(),
+                                        [safe = juce::Component::SafePointer<ActionSearchOverlay> (this)] (int) {
+                                            if (safe != nullptr)
+                                                safe->panel->list.repaint(); // (a pin added or removed)
+                                        });
+}
+
+// issue #387 (round 190ur): Esc reaching the palette's window with the keys nowhere (no component focused) or in a part
+// that let it rise past the palette: the palette closes
+struct ActionSearchOverlay::WindowKeys final : juce::KeyListener
+{
+    explicit WindowKeys (ActionSearchOverlay& o) : owner (o) {}
+    ~WindowKeys() override { detach(); }
+
+    void attachTo (juce::Component* window)
+    {
+        if (window == target.getComponent())
+            return;
+        detach();
+        target = window;
+        if (window != nullptr)
+            window->addKeyListener (this);
+    }
+    void detach()
+    {
+        if (auto* t = target.getComponent())
+            t->removeKeyListener (this);
+        target = nullptr;
+    }
+    bool keyPressed (const juce::KeyPress& key, juce::Component*) override
+    {
+        if (! key.isKeyCode (juce::KeyPress::escapeKey) || ! owner.isVisible())
+            return false;
+        owner.close();
+        return true;
+    }
+
+    ActionSearchOverlay& owner;
+    juce::Component::SafePointer<juce::Component> target;
+};
+
 ActionSearchOverlay::ActionSearchOverlay (std::vector<PaletteItem> items)
-    : panel (std::make_unique<Panel> (*this, std::move (items)))
+    : panel (std::make_unique<Panel> (*this, std::move (items))), windowKeys (std::make_unique<WindowKeys> (*this))
 {
     setWantsKeyboardFocus (false);
+    // issue #387 (round 190ur): a click in the palette leaves its keys where they are. In the Simple layout a click that
+    // ended outside a text box gave the keys to the main window (MainComponent::simpleClickEnded, round 190fc), so after a
+    // click on the box's edge Esc reached the window, not the palette
+    getProperties().set ("lynxKeepsKeys", true);
     addAndMakeVisible (*panel);
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<ActionSearchOverlay> (this)] {
         if (safe != nullptr && safe->isShowing())
@@ -299,11 +549,37 @@ ActionSearchOverlay::ActionSearchOverlay (std::vector<PaletteItem> items)
     });
 }
 
-ActionSearchOverlay::~ActionSearchOverlay() = default;
+ActionSearchOverlay::~ActionSearchOverlay()
+{
+    windowKeys = nullptr; // (off the window before the panel goes)
+}
+
+void ActionSearchOverlay::close()
+{
+    if (onClose)
+        onClose();
+}
+
+bool ActionSearchOverlay::keyPressed (const juce::KeyPress& key)
+{
+    if (key.isKeyCode (juce::KeyPress::escapeKey))
+    {
+        close();
+        return true;
+    }
+    return false;
+}
+
+void ActionSearchOverlay::parentHierarchyChanged()
+{
+    if (windowKeys != nullptr)
+        windowKeys->attachTo (getParentComponent() != nullptr ? getTopLevelComponent() : nullptr);
+}
 
 void ActionSearchOverlay::setQuery (const juce::String& text) { panel->setText (text); }
 int ActionSearchOverlay::matchCount() const { return panel->count(); }
 int ActionSearchOverlay::itemCount() const { return (int) panel->items.size(); }
+juce::String ActionSearchOverlay::footerForCheck() const { return panel->note.plainText(); }
 std::string ActionSearchOverlay::selectedId() const { return panel->selectedId(); }
 
 bool ActionSearchOverlay::runSelected()
@@ -355,8 +631,7 @@ void ActionSearchOverlay::resized()
 
 void ActionSearchOverlay::mouseDown (const juce::MouseEvent&)
 {
-    if (onClose)
-        onClose();
+    close();
 }
 
 void ActionSearchOverlay::parentSizeChanged()

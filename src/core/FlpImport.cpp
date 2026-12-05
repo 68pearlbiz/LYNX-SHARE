@@ -1,6 +1,8 @@
 #include "core/FlCurve.h"
 #include "core/StepSlide.h"
 #include "core/FlpImport.h"
+#include "core/NativeKeys.h"
+#include "core/NativeData.h"
 #include "core/RackAutomation.h" // round 190oo (PAT-7)
 #include "core/FlmImport.h" // round 190fn: the FL Studio Mobile Rack generator
 #include "core/FruityDance.h"
@@ -428,6 +430,11 @@ std::optional<std::pair<int, int>> flRawRange (flp::ControlId id, const std::str
             return std::pair { 0, 2 };
         if (const auto* e = findEngineParam (harmlessEngineParams(), k); e != nullptr && e->high > e->low)
             return std::pair { (int) std::lround (e->low), (int) std::lround (e->high) };
+    }
+    if (plugin == "Slicex" && id.isChannel() && slicex::automatable (k)) // (round 190ti: the masters, their controls' ranges)
+    {
+        const auto& p = slicex::automationParams()[(std::size_t) (k - slicex::mVolume)];
+        return std::pair { (int) p.low, (int) p.high };
     }
     if (plugin == "Sytrus" && id.isChannel() && sytrus::automatable (k)) // (round 190pr: the main page round 190pi automates)
     {
@@ -1098,6 +1105,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
     song.autoCrossfades = project.autoCrossfades;   // FL's Playlist "Automatic crossfades" (round 167a)
     song.beatsPerBar = std::clamp (project.beatsPerBar, 1, 32);
     song.beatUnit = meterUnit (project.beatUnit); // (round 190fg; 4 in every demo project)
+    // round 190tk: FL's automation timing on the file's PPQ (FL reads the legacy 16 as its default, 96: ANALISE §3.1)
+    song.flAutomationPpq = project.header.ppq > 0 && project.header.ppq != 16 ? std::min<int> (project.header.ppq, 960) : 96;
     song.swing = std::clamp (project.swing / 128.0f, 0.0f, 1.0f);
     song.playTruncatedNotes = project.playTruncatedNotes; // 0x1E (REA round 167g)
     song.flTrialSaved = project.trialSaved;              // 0x1C = 0: an FL trial save, exported as one again (round 190qt)
@@ -1623,6 +1632,19 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.sampler.release = 0.4f; // the piano releases the note with a short release
                 }
             }
+        // round 190sn: FL's wavetable is not on this computer, and LYNX has one of its own of that name (core/NativeKeys.h):
+        // FL's engine on LYNX's set
+        if (c.pluginName == "FL Keys" && ! flKeysExact && def.instrument != InstrumentKind::sampler)
+            if (const auto s = flkeys::parseState (c.pluginState); s && nativekeys::hasOwn (s->wavetable))
+            {
+                def.instrument = InstrumentKind::flkeys;
+                def.pluginState = c.pluginState;
+                def.zones.clear();
+                def.modelParams.clear();
+                def.samplePath = nativedata::ownPath (InstrumentKind::flkeys);
+                if (options.report != nullptr)
+                    ++options.report->notReproduced["FL Keys: FL's wavetable not found (FL Studio is not on this computer): LYNX SHARE's own set plays"];
+            }
 
         // Wave Traveller: FL's engine (REA_rodada167f) on FL's state, with the sample its state names (FL loads that
         // one, not the channel's). Without the sample the channel stays silent, as in FL (the plugin refuses notes)
@@ -1661,7 +1683,7 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     if (drumSynthDll->empty() || ! options.fileExists || ! options.fileExists (*drumSynthDll) || ! drumSynthDllUsable (*drumSynthDll))
                         drumSynthDll = std::string();
                 }
-                def.samplePath = *drumSynthDll;
+                def.samplePath = drumSynthDll->empty() && options.roots.factoryData.empty() ? nativedata::ownPath (InstrumentKind::drumsynth) : *drumSynthDll; // (round 190rh: no FL here: LYNX's own waves)
             }
             else if (const auto sound = drumSynthLiveSound (c.pluginState))
                 for (const auto& candidate : drumSampleCandidates (*sound))
@@ -1764,6 +1786,16 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                 adoptedFromPlugin = true;
                 const auto g = channelGain (def.volume) * pluginGain;
                 def.volume = std::clamp ((float) (std::log (10.0 * g + 1.0) / std::log (11.0)), 0.0f, 1.0f);
+            };
+
+            // round 190rh: the engine on FL's state with LYNX's own data set, where FL's file is not on this computer
+            auto playOwnData = [&] (InstrumentKind kind, const char* what) {
+                def.instrument = kind;
+                def.pluginState = c.pluginState;
+                def.samplePath = nativedata::ownPath (kind);
+                adoptedFromPlugin = true;
+                if (options.report != nullptr)
+                    ++options.report->notReproduced[std::string (what) + " not found (FL Studio is not on this computer): LYNX SHARE's own set plays"];
             };
 
             if (name == "3x osc" && ! options.threeOscAsSynth && threeOscStateUsable (c.pluginState))
@@ -1881,6 +1913,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = oscdata;
                     adoptedFromPlugin = true;
                 }
+                else if (miniSynthStateUsable (c.pluginState))
+                    playOwnData (InstrumentKind::minisynth, "MiniSynth: FL's oscillator table (oscdata.dat)");
                 else if (synthFromMiniSynth (c.pluginState, song.bpm, fromPlugin))
                     adopt();
             }
@@ -1905,7 +1939,9 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                 if (sytrus::stateUsable (c.pluginState))
                 {
                     def.instrument = InstrumentKind::sytrus;
-                    def.pluginState = c.pluginState;
+                    // a state of Sytrus versions 5–16 (FL's older presets, issue #288) is stored in today's layout, as
+                    // FL re-saves it (REA_rodada190su); today's states as they are
+                    def.pluginState = sytrus::upgradeState (c.pluginState).value_or (c.pluginState);
                     adoptedFromPlugin = true;
                 }
                 else if (synthFromSytrus (c.pluginState, song.bpm, fromPlugin, pluginGain))
@@ -1964,6 +2000,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = folder;
                     adoptedFromPlugin = true;
                 }
+                else if (gmsStateUsable (c.pluginState) && ! gmsDataUsable (folder)) // (round 190rh; with FL, a state of the user's own waves: as before)
+                    playOwnData (InstrumentKind::gms, "GMS: FL's oscillator waves");
                 else if (synthFromGms (c.pluginState, song.bpm, fromPlugin, pluginGain))
                     adopt();
             }
@@ -2052,6 +2090,11 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.modelParams = { c.rootNote >= 0 && c.rootNote <= 127 ? (float) (60 - c.rootNote) : 0.0f };
                     adoptedFromPlugin = true;
                 }
+                else if (slayerStateUsable (c.pluginState))
+                {
+                    playOwnData (InstrumentKind::slayer, "FL Slayer: FL's recorded picks, chords and glide tables");
+                    def.modelParams = { c.rootNote >= 0 && c.rootNote <= 127 ? (float) (60 - c.rootNote) : 0.0f };
+                }
             }
             else if (name == "fruity video player")
             {
@@ -2086,7 +2129,7 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
             else if (name == "transistor bass")
             {
                 // FL's engine from the raw state (REA_rodada57 §2) with the "303 Pulse" oscillator cycles read at run time
-                // from the user's own engine DLL; there is no conversion to fall back to (state or DLL not usable: the
+                // from the user's own engine DLL; without it LYNX's own cycles (round 190rh; the state not usable: the
                 // channel stays unsupported)
                 const auto dll = resolveFlPath ("%FLStudioFactoryData%\\Plugins\\Fruity\\Generators\\Transistor Bass\\engine_x64.dll", options.roots);
                 if (transistorBassStateUsable (c.pluginState) && ! dll.empty() && options.fileExists && options.fileExists (dll)
@@ -2097,6 +2140,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = dll;
                     adoptedFromPlugin = true;
                 }
+                else if (transistorBassStateUsable (c.pluginState))
+                    playOwnData (InstrumentKind::transistorbass, "Transistor Bass: FL's recorded 303 Pulse cycles");
             }
             else if (name == "fruity soundfont player" || name == "soundfont player")
             {
@@ -2153,6 +2198,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = saw;
                     adoptedFromPlugin = true;
                 }
+                else if (sawerStateUsable (c.pluginState))
+                    playOwnData (InstrumentKind::sawer, "Sawer: FL's oscillator cycle (data.saw)");
             }
             else if (name == "kepler")
             {
@@ -2167,6 +2214,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = dll;
                     adoptedFromPlugin = true;
                 }
+                else if (keplerStateUsable (c.pluginState) && ! keplerExoState (c.pluginState))
+                    playOwnData (InstrumentKind::kepler, "Kepler: FL's LFO shape and noise");
                 else if (synthFromKepler (c.pluginState, fromPlugin, pluginGain))
                     adopt();
             }
@@ -2182,6 +2231,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     def.samplePath = dll;
                     adoptedFromPlugin = true;
                 }
+                else if (keplerExoState (c.pluginState) && keplerStateUsable (c.pluginState))
+                    playOwnData (InstrumentKind::keplerExo, "Kepler Exo: FL's LFO shape and noise");
             }
             else if (name == "boobass")
             {
@@ -2196,6 +2247,13 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     for (std::size_t k = 0; k < 3; ++k)
                         def.modelParams.push_back ((float) std::clamp ((int) word (4 + 4 * k), 0, 65535));
                     adoptedFromPlugin = true;
+                }
+                else if (c.pluginState.size() >= 16 && word (0) == 1 && (dll.empty() || ! options.fileExists || ! options.fileExists (dll)))
+                {
+                    playOwnData (InstrumentKind::boobass, "BooBass: FL's multisample");
+                    def.pluginState.clear(); // (its three knobs are the channel's parameters)
+                    for (std::size_t k = 0; k < 3; ++k)
+                        def.modelParams.push_back ((float) std::clamp ((int) word (4 + 4 * k), 0, 65535));
                 }
                 else if (synthFromBooBass (c.pluginState, fromPlugin))
                     adopt();
@@ -2230,6 +2288,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                         && ! options.fileExists (folder + "\\Noise Samples\\" + noise))
                         ++options.report->partialEffects["BassDrum noise sample (not found)"];
                 }
+                else if (bassDrumStateUsable (c.pluginState))
+                    playOwnData (InstrumentKind::bassdrum, "BassDrum: FL's oscillator table and noise samples");
                 else if (synthFromBassDrum (c.pluginState, fromPlugin, pluginGain))
                     adopt();
             }
@@ -2249,6 +2309,8 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                         def.samplePath = dll;
                     adoptedFromPlugin = true;
                 }
+                else if (toxicStateUsable (c.pluginState) && ! dllFound && (dll.empty() || ! options.fileExists || ! options.fileExists (dll)))
+                    playOwnData (InstrumentKind::toxic, "Toxic Biohazard: FL's built-in waves");
                 else if (synthFromToxic (c.pluginState, fromPlugin, pluginGain))
                     adopt();
             }
@@ -2268,8 +2330,13 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                                                          options.roots);
                         if (! path.empty() && options.fileExists && options.fileExists (path))
                             def.samplePath = path;
-                        else if (options.report != nullptr)
-                            ++options.report->partialEffects["Morphine noise sample (not found)"];
+                        else
+                        {
+                            if (options.roots.factoryData.empty()) // (round 190rh: no FL here: LYNX's own noise)
+                                def.samplePath = nativedata::ownPath (InstrumentKind::morphine);
+                            if (options.report != nullptr)
+                                ++options.report->partialEffects["Morphine noise sample (not found)"];
+                        }
                     }
                 }
                 else if (synthFromMorphine (c.pluginState, fromPlugin, pluginGain))
@@ -2668,6 +2735,10 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
         track.muted = (insert.flags & 0x08) == 0;
         track.invertPhase = (insert.flags & 0x01) != 0;
         track.swapChannels = (insert.flags & 0x02) != 0;
+        // round 190to (item 96): FL's per-insert effects switch, bit 0x04 "effects on" (REA_rodada146, FL's insert writer
+        // FUN_00f3d620; FL 2026 /R renders 190to: an insert saved without it plays none of its effects, each slot's own
+        // switch kept)
+        track.effectsOn = (insert.flags & 0x04) != 0;
         track.solo = insert.index > 0 && (insert.flags & 0x1000) != 0;
         // REA round 146a (FL's insert writer FUN_00f3d620): bits 6-7 = dock (0 left, 1 middle, 2 right), 0x400 separator
         track.separator = insert.index > 0 && (insert.flags & 0x400) != 0;
@@ -2753,7 +2824,7 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
     // exact engines that fell back to their approximation (for the report)
     auto noteFallback = [&options, &project] (const std::string& plugin, EffectSlot& fx) {
         if (fx.kind == EffectKind::grossBeat) // its song-position sync counts in the project's ticks (REA_rodada53)
-            grossbeat::setPpq (fx.state, project.header.ppq > 0 ? project.header.ppq : 96);
+            grossbeat::setPpq (fx.state.edit(), project.header.ppq > 0 ? project.header.ppq : 96);
         if (options.report == nullptr || fx.kind == EffectKind::maximus || fx.kind == EffectKind::grossBeat)
             return;
         if (plugin == "Gross Beat")
@@ -3569,6 +3640,9 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                 // FL slot = one LYNX slot here; a hosted plugin travels as its plugin reference)
                 if (fx.kind != EffectKind::plugin && expanded.size() == 1)
                     fx.flOrigin = { slot.plugin, slot.state, 0, flTrialSaved (slot.wrapperFlags) }; // (#282: FL's trial mark)
+                // the slot's own name (round 190tc: FL's 0xCB, as FL's Mixer shows it: "1 Fruity Parametric EQ 2" in Thief)
+                if (expanded.size() == 1 && ! original.name.empty() && original.name != original.plugin)
+                    fx.title = original.name;
                 track.effects.push_back (fx);
             }
         }
@@ -3729,10 +3803,6 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
     };
 
     std::map<int, int> patternMap; // FL index -> our dense index
-    // FL's generator channels (round 190oz): a step note (length 0) on one of them is held (Note::held)
-    std::map<int, bool> flGenerator;
-    for (const auto& c : project.channels)
-        flGenerator[c.index] = c.type == flp::ChannelType::instrument || c.type == flp::ChannelType::native;
     std::set<int> automationChannels; // round 190ow: the FL indices of the automation clip channels with points
     for (const auto& c : project.channels)
         if (c.type == flp::ChannelType::automationClip && ! c.automation.empty())
@@ -3785,11 +3855,12 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
 
             Note note;
             note.start = rescale (n.position);
-            // Step notes (length 0) play for one step; on a generator FL never ends them (round 190oz): held
+            // Notes of no length (length 0: FL's steps, core/NoLength.h): Note::held with one step for the editors. Round
+            // 190oz held them on generators only; round 190tc on every channel (FL draws them all as pills; its Sampler
+            // sends them no "off", nolength::ruleFor)
             note.length = n.length > 0 ? rescale (n.length) : ticksPerStep;
             if (n.length == 0)
-                if (const auto g = flGenerator.find (n.channel); g != flGenerator.end() && g->second)
-                    note.held = true;
+                note.held = true;
             if (n.length == 0 && n.slide()) // (issue #272: on every channel, a slide of no length)
                 stepslide::make (note);
             note.channel = it->second;
@@ -4128,7 +4199,7 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
                     const auto& table = sytrus::settings();
                     for (int k = 0; k < (int) table.size(); ++k)
                         if (table[(std::size_t) k].index == mainIndex
-                            && sytrus::setSetting (song.channels[(std::size_t) target.index].pluginState, k, (int) c.value))
+                            && sytrus::setSetting (song.channels[(std::size_t) target.index].pluginState.edit(), k, (int) c.value))
                         {
                             if (options.report != nullptr)
                                 ++options.report->converted["Sytrus: song-start value of a main-page knob"];
@@ -4556,6 +4627,7 @@ Song importFlp (const flp::Project& input, const FlpImportOptions& options)
             clip.length = rescale (item.length);
             clip.offset = item.patternStartTick > 0 ? rescale (item.patternStartTick) : 0;
             clip.muted = item.muted();
+            clip.ghostsHidden = item.ghostsHidden; // (round 190tc: FL's "Show ghost notes" off)
             clips.push_back (clip);
         }
 

@@ -1354,7 +1354,11 @@ Layout emphasizer()
     v.push_back (knob (196, 30, 34, "Output", TR_NOOP ("OUTPUT"), 60, showValue));
     v.push_back (display (240, 4, 268, 66, "meter"));
     v.push_back (label (4, 78, 120, 16, "EMPHASIZER", alignLeft));
-    v.push_back (toggle (236, 78, 96, 16, "Soft clipping", TR_NOOP ("SOFT CLIPPING")));
+    // round 190ta (the 0.1.33 REA gap-hunt; FL 25.2.1 change log #21156 "Emphasizer: rename the soft clipping button to
+    // 'Clipping'", and FL 2026 live, raw/fl-emphasizer.png: "CLIPPING HARD / SOFT", the chosen word lit, HARD at first):
+    // the caption and a two-way choice on the same parameter (0 hard, 1 soft; saved files unchanged)
+    v.push_back (label (236, 78, 50, 16, TR_NOOP ("CLIPPING"), alignLeft | dim));
+    v.push_back (tabs (286, 78, 48, 16, "Soft clipping", TR_NOOP ("HARD|SOFT"), { 0.0f, 1.0f }));
     v.push_back (toggle (336, 78, 104, 16, "Level matching", TR_NOOP ("LEVEL MATCHING")));
     v.push_back (toggle (444, 78, 64, 16, "Bypass", TR_NOOP ("BYPASS")));
     return l;
@@ -4636,7 +4640,9 @@ const std::vector<InstrumentKind>& instrumentLayoutKinds()
                                                      InstrumentKind::beepmap, InstrumentKind::granulizer, InstrumentKind::wasp, // (round 168q)
                                                      // round 168p
                                                      InstrumentKind::fruitkick, InstrumentKind::plucked, InstrumentKind::drumpad, InstrumentKind::drumaxx,
-                                                     InstrumentKind::bassdrum, InstrumentKind::drumsynth, InstrumentKind::sakura, InstrumentKind::slayer };
+                                                     InstrumentKind::bassdrum, InstrumentKind::drumsynth, InstrumentKind::sakura, InstrumentKind::slayer,
+                                                     // round 190sy: LYNX's own drums
+                                                     InstrumentKind::kick, InstrumentKind::snare, InstrumentKind::clap, InstrumentKind::hat };
     static const std::vector<InstrumentKind> all = [] {
         auto k = kinds;
         for (const auto s : synthGroupLayoutKinds())

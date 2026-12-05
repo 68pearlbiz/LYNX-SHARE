@@ -1,5 +1,5 @@
 ---
-source: 96c7b1f3ff
+source: 727036bba8
 ---
 Cette page parcourt une fois tout le chemin : un pattern de batterie, une mélodie, un arrangement, un mixage et un fichier exporté. Chaque partie renvoie à la page qui couvre sa fenêtre en détail. Si vous n'entendez rien à un moment ou un autre, voyez [Configuration audio](/wiki/audio-setup/).
 
@@ -12,7 +12,7 @@ Cette page parcourt une fois tout le chemin : un pattern de batterie, une mélod
 5. Donnez aux lignes Clap, Hat et Snare leurs propres steps.
 6. Appuyez sur `F2` pour nommer et colorer le pattern.
 
-Pour ajouter un son qui n'y est pas, cliquez sur la case `+ ajouter un canal` sous la dernière ligne et choisissez un instrument dans le menu. Pour utiliser un sample à vous, ouvrez le [Browser](/wiki/browser/) avec `Alt+F8`, cliquez sur un fichier audio pour l'écouter et double-cliquez dessus pour l'ajouter comme nouveau canal.
+Pour ajouter un son qui n'y est pas, cliquez sur la case `+ ajouter un canal` sous la dernière ligne et choisissez un instrument dans le menu. Pour utiliser un sample à vous, ouvrez le [Browser](/wiki/browser/) avec `Alt+F8`, cliquez sur un fichier audio pour l'écouter et glissez-le sur le Channel Rack pour l'ajouter comme nouveau canal.
 
 ## Écrire une mélodie
 
@@ -44,7 +44,7 @@ Pour ajouter un son qui n'y est pas, cliquez sur la case `+ ajouter un canal` so
 
 ![La fenêtre d'export : plage et queue à gauche, format, résolution en bits et fréquence d'échantillonnage à droite, options de mixage en dessous](/assets/img/wiki/export.webp)
 
-1. Appuyez sur `Ctrl+S` et enregistrez d'abord le projet.
+1. Appuyez sur `Ctrl+S` et enregistrez d'abord le projet. Le premier enregistrement d'un nouveau projet ouvre la fenêtre Enregistrer sous, comme dans FL Studio : un nom, un emplacement, `Créer un nouveau dossier de projet` et `Copier les samples utilisés dans le dossier du projet`. `Passer` ouvre à la place la boîte de dialogue de fichiers.
 2. Choisissez `Fichier › Exporter › Fichier Wave...`. Pour d'autres formats, le même menu propose `Fichier MP3...`, `Fichier OGG...` et `Fichier FLAC...`.
 3. Réglez `Étendue` sur `Morceau (Playlist)`. Les autres choix sont `Pattern actuel` et `Sélection de la Playlist`.
 4. Laissez les autres options telles quelles.

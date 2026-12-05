@@ -1,4 +1,8 @@
+#include "ui/MenuCustomUi.h" // round 190tr (#300)
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "ui/ShotShowing.h"
+#include "core/HoverReadout.h" // round 190tb
+#include "core/ArrowKeys.h" // round 190tb
 #include "engine/SafeWrite.h"
 #include "ui/WorkflowExtras.h" // round 190pf (the chord highlight switch)
 #include "ui/FlMods.h"
@@ -20,6 +24,7 @@
 #include "core/PastePlace.h"
 #include "ui/WindowClipboard.h" // issue #232 stage 2 (round 190nz)
 #include "core/LayoutStyle.h"
+#include "core/EscClose.h" // round 190td (D1)
 #include "core/TrackOnly.h"
 #include "core/KeyMap.h"
 #include "ui/ShortcutManager.h"
@@ -302,7 +307,7 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
     setWantsKeyboardFocus (false);
     setMouseClickGrabsKeyboardFocus (false);
 
-    for (auto* bar : { &hBar, &vBar })
+    for (auto* bar : std::initializer_list<juce::ScrollBar*> { &hBar, &vBar })
     {
         bar->addListener (this);
         bar->setAutoHide (false);
@@ -311,6 +316,8 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
 
     // the overview strip is the horizontal scroller (FL's Piano Roll has its preview bar on top)
     hBar.setVisible (false);
+    // issue #336 (round 190sk): the wheel over the vertical bar scrolls as it does over the notes
+    vBar.onWheel = [this] (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) { mouseWheelMove (e.getEventRelativeTo (this), wheel); };
     overview.paintContent = [this] (juce::Graphics& g, juce::Rectangle<float> area, double total) { paintOverview (g, area, total); };
     overview.onChange = [this] (double start, double length) {
         const auto width = (double) gridArea().getWidth();
@@ -321,6 +328,7 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
     };
     overview.onShowAll = [this] { zoomAll(); };
     addAndMakeVisible (overview);
+    addAndMakeVisible (overviewGapBlock); // (round 190uo; transparent: the Piano roll paints the band; a press there is no ruler or strip press)
 
     grid::fillEditorBox (snapBox);
     snapBox.setTooltip (tr ("Piano Roll snap (magnet): \"Main\" follows the snap in the toolbar, or pick this window's own; hold Alt while dragging to ignore it"));
@@ -331,7 +339,10 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
     addAndMakeVisible (snapBox);
     // round 190hr: the reference's grid value and menu (docked only)
     liveGridButton.setConnectedEdges (0);
-    liveGridButton.setTooltip (tr ("Grid: adaptive or fixed, narrower (Ctrl+1) or wider (Ctrl+2), triplet (Ctrl+3), snap (Ctrl+4), fixed / adaptive (Ctrl+5)"));
+    liveGridButton.setTooltip (trKeys ("Grid: adaptive or fixed, narrower ({0}) or wider ({1}), triplet ({2}), snap ({3}), fixed / adaptive ({4})",
+                                       { ui::keytext::action ("pianoRoll.liveGridNarrower"), ui::keytext::action ("pianoRoll.liveGridWider"),
+                                         ui::keytext::action ("pianoRoll.liveGridTriplet"), ui::keytext::action ("pianoRoll.liveGridSnap"),
+                                         ui::keytext::action ("pianoRoll.liveGridFixed") }));
     liveGridButton.onClick = [this] {
         liveGridMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&liveGridButton));
     };
@@ -374,7 +385,7 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
     ghostButton.setFlat (true);
     ghostButton.setTooltip (tr ("Ghost notes: show the other channels' notes (Alt+V) and, outlined, this channel's notes in the clips "
                                 "playing at the same time; double right-click one to edit its channel; Ctrl+Alt+V makes them editable"));
-    ui::setQuickTip (ghostButton, tr ("Ghost notes"), "Alt+V");
+    ui::setQuickTip (ghostButton, tr ("Ghost notes"), "Alt+V"); // (issue #393: setQuickTip writes it as the platform does)
     ui::setQuickTip (moreButton, tr ("Note tools"));
     ui::setQuickTip (scaleSnapButton, tr ("Snap to scale"));
     ghostButton.onClick = [this] {
@@ -494,8 +505,9 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
     chordBox.iconLit = [this] { return chordBox.getSelectedId() > 1; };
     scaleBox.iconLit = [this] { return scaleIndex() > 0; };
 
-    colourButton.setTooltip (tr ("Note colour: new notes get this colour. Click: choose it, colour the selection (Alt+C), "
-                                 "select by colour (Shift+C)"));
+    colourButton.setTooltip (trKeys ("Note colour: new notes get this colour. Click: choose it, colour the selection ({0}), "
+                                     "select by colour ({1})",
+                                     { ui::keytext::action ("pianoRoll.colourSelected"), ui::keytext::action ("pianoRoll.selectByColour") }));
     ui::setQuickTip (colourButton, tr ("Note colour"));
     colourButton.setWantsKeyboardFocus (false);
     colourButton.setMouseClickGrabsKeyboardFocus (false);
@@ -525,6 +537,8 @@ PianoRollComponent::PianoRollComponent (AudioEngine& e)
         box->onChange = [this] {
             publishScale();
             refreshScaleBoxes(); // (issue #203: the docked root / scale boxes show the choice)
+            if (auto* helper = dynamic_cast<ChordHelperPanel*> (chordHelper.getComponent())) // (round 190ty: its key hint)
+                helper->refresh();
             scaleSnapButton.setEnabled (scaleIndex() > 0);
             if (rows.count < 128 || foldToScale)
                 updateKeyRows(); // the folded rows follow the scale
@@ -1260,7 +1274,8 @@ void PianoRollComponent::resized()
             stacked[i]->close.setVisible (shown);
         }
     }
-    overview.setBounds (keyboardWidth, toolbarHeight, getWidth() - keyboardWidth - zoomWheelSize, overviewHeight);
+    overview.setBounds (keyboardWidth, toolbarHeight, getWidth() - keyboardWidth - zoomWheelSize, overviewHeight - overviewGap);
+    overviewGapBlock.setBounds (overview.getX(), overview.getBottom(), overview.getWidth(), overviewGap);
     vBar.setBounds (getWidth() - scrollBarSize, headerHeight, scrollBarSize, gridArea().getHeight());
     updateScrollBars();
 }
@@ -1301,6 +1316,20 @@ void PianoRollComponent::scrollToNotes (bool fitPattern)
     }
     updateScrollBars();
     repaint();
+}
+
+std::pair<int, int> PianoRollComponent::notesInViewForTests() const
+{
+    const auto grid = gridArea();
+    int in = 0, all = 0;
+    for (const auto& n : currentPattern (engine.getSong()).notes)
+        if (edits (n))
+        {
+            ++all;
+            const auto y = keyToY (n.key), x = (int) std::lround (tickToX ((double) n.start));
+            in += y >= grid.getY() && y < grid.getBottom() && x >= grid.getX() && x < grid.getRight() ? 1 : 0;
+        }
+    return { in, all };
 }
 
 // --- selection ---------------------------------------------------------------
@@ -1660,6 +1689,7 @@ bool PianoRollComponent::liveNotes() const { return fitKeysToNotes && ! liveNote
 void PianoRollComponent::paint (juce::Graphics& g)
 {
     const uitrace::Scope trace ("PianoRollComponent paint", true, g.getClipBounds());
+    const juce::ScopedValueSetter<int> laneOnce (paintLaneBoxId, laneBox.getSelectedId()); // (round 190sz: laneId() for this paint)
     const auto& song = engine.getSong();
     const auto& pattern = currentPattern (song);
     const auto channel = engine.getSelectedChannel();
@@ -1937,9 +1967,9 @@ void PianoRollComponent::paint (juce::Graphics& g)
             {
                 if (hovered)
                     fill = fill.brighter (0.18f);
-                paintNoteBody (g, r, fill, selected ? textPrimary : hovered ? textPrimary.withAlpha (0.75f) : juce::Colour(), stepslide::is (n) ? 3.0f : 2.0f);
+                paintNoteBody (g, r, fill, selected ? textPrimary : hovered ? textPrimary.withAlpha (0.75f) : juce::Colour(), nolength::is (n) ? 3.0f : 2.0f);
             }
-            if (stepslide::is (n)) // FL's pill (issue #272): the body alone
+            if (nolength::is (n)) // FL's pill (issue #272, round 190tc: every note of no length): the body alone
                 continue;
 
             // "All" channels: whose note it is, by the channel's colour on its left edge (issue #12)
@@ -2544,7 +2574,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
                 g.fillRect (area);
                 g.setFont (theme::font (fontHeight, false));
                 g.setColour (pressed ? onAccent : bg0);
-                g.drawFittedText (juce::String::fromUTF8 (label->second.c_str()), area.reduced (1, 0), juce::Justification::centredLeft, 1, 0.8f);
+                g.drawFittedText (juce::String::fromUTF8 (label->second.c_str()), area.reduced (1, 0), juce::Justification::centredLeft, 1, 1.0f);
             }
             if (! padRows.empty()) // (a Drum Rack's pad rows: a strip at the right in the key's piano colour, as Live's list)
             {
@@ -2599,6 +2629,14 @@ void PianoRollComponent::paint (juce::Graphics& g)
             g.fillRect (centre.x + i * 4 - 1, centre.y - 1, 2, 2);
     }
 
+    // round 190uo (issue #383): the band between the overview strip and the ruler (FL 2026: a lighter 2 px band), as the
+    // Playlist's (round 190rs)
+    if (g.clipRegionIntersects ({ keyboardWidth, rulerTop - overviewGap, getWidth() - keyboardWidth - zoomWheelSize, overviewGap }))
+    {
+        g.setColour (bg4);
+        g.fillRect (keyboardWidth, rulerTop - overviewGap, getWidth() - keyboardWidth - zoomWheelSize, overviewGap);
+    }
+
     // the zoom wheel (round 190j): FL's small square with a mark in its middle, at the end of the time scroll bar
     {
         const auto wheel = zoomWheelArea().toFloat().reduced (1.0f);
@@ -2628,7 +2666,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
         g.setColour (textPrimary);
         g.setFont (theme::font (theme::type::caption, true));
         textcache::drawFittedText (g, juce::String::fromUTF8 (ch.name.c_str()), 11, toolbarHeight, keyboardWidth - 14, headerHeight - toolbarHeight,
-                          juce::Justification::centredLeft, 2, 0.8f);
+                          juce::Justification::centredLeft, 2, 1.0f);
         // Freeze (round 190ay): the frozen mark over the notes' top right corner, with what to do
         if (ch.freeze.on())
         {
@@ -2705,7 +2743,7 @@ int PianoRollComponent::ghostAt (int x, int y) const
         const auto& n = notes[(std::size_t) i];
 
         if (! edits (n) && n.key == key && ghostShown (n.channel)
-            && (stepslide::is (n) ? noteRect (n).contains ((float) x, (float) y) : x >= tickToX ((double) n.start) && x < tickToX ((double) (n.start + n.length))))
+            && (nolength::is (n) ? noteRect (n).contains ((float) x, (float) y) : x >= tickToX ((double) n.start) && x < tickToX ((double) (n.start + n.length))))
             return i;
     }
 
@@ -3334,25 +3372,19 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
-    // every tool: Ctrl+click on a note adds/removes it from the selection; Ctrl+drag selects (Shift adds)
-    if (hit >= 0 && flmods::ctrl (e.mods))
-    {
-        auto s = selection;
-
-        if (isSelected (hit))
-            s.erase (std::find (s.begin(), s.end(), hit));
-        else
-            s.push_back (hit);
-
-        setSelection (s);
-        return;
-    }
-
-    if ((hit < 0 && flmods::ctrl (e.mods)) || tool == EditTool::lasso
-        || (hit < 0 && e.mods.isShiftDown() && tool != EditTool::brush && tool != EditTool::drumPaint && tool != EditTool::pencil))
+    // every tool: Ctrl+press starts a selection box, on a note too (FL 2026, round 190up live check raw/f08, f09, f14, f15,
+    // f18: Ctrl+click selects that note alone, Ctrl+drag from a note draws the box); with Shift the box adds to the
+    // selection or takes out (f16, f17: Ctrl+Shift+click toggles the note). (LYNX before 190up: Ctrl+click toggled.)
+    // (issue #273, round 190sr: with the LYNX extra, the Select tool's press on a note's edge resizes it, below)
+    const auto selectResizes = hit >= 0 && gesture::selectResizesAt (tool, gesture::selectToolResizes(), rightEdge || leftEdge, e.mods.isShiftDown(), flmods::ctrl (e.mods));
+    // Shift with the Draw tool (PR #384): FL's stretch / copy (below) unless the LYNX extra shiftSelectsInDraw is on
+    if (flmods::ctrl (e.mods) || (tool == EditTool::lasso && ! selectResizes)
+        || (hit < 0 && e.mods.isShiftDown() && tool != EditTool::brush && tool != EditTool::drumPaint && tool != EditTool::pencil)
+        || (e.mods.isShiftDown() && shiftSelectsInDraw && tool == EditTool::pencil))
     {
         drag = Drag::select;
         dragNote = hit; // a click without dragging selects this note (Lasso)
+        boxMode = 0;
         selectionBefore = e.mods.isShiftDown() ? selection : std::vector<int> {};
         rubberBand = {};
         setSelection (selectionBefore);
@@ -3422,6 +3454,7 @@ void PianoRollComponent::mouseDown (const juce::MouseEvent& e)
         for (auto i : sources)
             ordered.push_back (currentPattern (engine.getSong()).notes[(std::size_t) i]);
 
+        engine.nameNextStep (undonames::Action::noteClone); // (round 190td: FL's "piano roll clone note", capture F1d)
         editNotes ([&] (Pattern& p) {
             added = noteedit::paste (p, ordered, 0);
             notetools::regroup (p, added);
@@ -3611,6 +3644,7 @@ void PianoRollComponent::holdFired (int serial)
         for (auto& n : ordered)
             n.start += step;
         std::vector<int> added;
+        engine.nameNextStep (undonames::Action::noteClone); // (round 190td)
         editNotes ([&] (Pattern& p) {
             added = noteedit::paste (p, ordered, 0);
             notetools::regroup (p, added);
@@ -3644,6 +3678,7 @@ void PianoRollComponent::holdFired (int serial)
     if (kind == Hold::glue && (drag == Drag::resize || drag == Drag::resizeLeft) && glueA >= 0 && glueB >= 0)
     {
         const auto keep = juce::jmin (glueA, glueB);
+        engine.nameNextStep (undonames::Action::noteGlue); // (round 190td: "piano roll glue")
         editNotes ([a = glueA, b = glueB] (Pattern& p) { noteedit::join (p, { a, b }); });
         drag = Drag::none;
         dragIndices.clear();
@@ -3943,14 +3978,26 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& e)
             const auto kTop = yToKey (box.getY()), kBottom = yToKey (box.getBottom());
             const auto& notes = currentPattern (engine.getSong()).notes;
             auto s = selectionBefore;
+            std::vector<int> inBox;
 
             for (auto i : channelNotes())
             {
                 const auto& n = notes[(std::size_t) i];
 
                 if ((double) (n.start + n.length) > t0 && (double) n.start < t1 && n.key <= kTop && n.key >= kBottom)
-                    s.push_back (i);
+                    inBox.push_back (i);
             }
+
+            // FL 2026 (round 190up, raw/g03, g07, h1, h2): with Shift the box takes its notes out of the selection when
+            // the first note it took in was selected, else adds them; the LYNX extra shiftSelectsInDraw only adds
+            const auto onlyAdds = shiftSelectsInDraw && downMods.isShiftDown() && ! flmods::ctrl (downMods);
+            if (boxMode == 0 && ! inBox.empty())
+                boxMode = ! onlyAdds && std::find (selectionBefore.begin(), selectionBefore.end(), inBox.front()) != selectionBefore.end() ? -1 : 1;
+            for (auto i : inBox)
+                if (boxMode < 0)
+                    s.erase (std::remove (s.begin(), s.end(), i), s.end());
+                else if (std::find (s.begin(), s.end(), i) == s.end())
+                    s.push_back (i);
 
             setSelection (s);
             return;
@@ -4000,7 +4047,10 @@ void PianoRollComponent::mouseDrag (const juce::MouseEvent& e)
         }
 
         case Drag::knife:
-            knifeTo = e.getPosition();
+            // round 190ta (the 0.1.33 REA gap-hunt; FL 25.1 change log #19235 "Slice tool is now vertical in the playlist and the
+            // piano roll, unless Shift is held", FL's Help/WhatsNew.htm; the Playlist since round 190st): a straight cut
+            // down from the press, slanted with Shift
+            knifeTo = e.mods.isShiftDown() ? e.getPosition() : juce::Point<int> (knifeFrom.x, e.y);
             repaint();
             return;
 
@@ -4257,7 +4307,9 @@ void PianoRollComponent::postDragHint (const juce::MouseEvent& e)
         case Drag::select:
         case Drag::keySelect:
         case Drag::rulerSelect:
-            hint.text = tr ("Selecting  [Shift] adds to the selection");
+            // round 190up: FL's Shift box adds or takes out, as its first note was (the LYNX extra shiftSelectsInDraw only adds)
+            hint.text = drag == Drag::select && ! shiftSelectsInDraw ? tr ("Selecting  [Shift] adds notes or takes them out (the first one decides)")
+                                                                     : tr ("Selecting  [Shift] adds to the selection");
             hint.value = tr ("{0} selected", { juce::String ((int) selection.size()) });
             break;
         case Drag::erase: hint.text = tr ("Deleting what the mouse crosses"); break;
@@ -4353,12 +4405,15 @@ void PianoRollComponent::mouseUp (const juce::MouseEvent& e)
 
     if (drag == Drag::select && rubberBand.isEmpty() && dragNote >= 0)
     {
-        // Lasso click on a note: selects it (Shift: adds / removes)
+        // A click on a note selects it; with Shift it adds the note to the selection or takes it out, as FL 2026 does
+        // (round 190up, raw/f05, f06; Ctrl+Shift+click too, f16, f17). PR #384: with the LYNX extra shiftSelectsInDraw,
+        // Shift+click only adds (on a selected chord a Shift+click no longer takes the note out); Ctrl+Shift+click toggles.
         auto s = selectionBefore;
-        if (auto it = std::find (s.begin(), s.end(), dragNote); it != s.end())
-            s.erase (it);
-        else
+        const auto onlyAdds = shiftSelectsInDraw && downMods.isShiftDown() && ! flmods::ctrl (downMods);
+        if (auto it = std::find (s.begin(), s.end(), dragNote); it == s.end())
             s.push_back (dragNote);
+        else if (! onlyAdds)
+            s.erase (it);
         setSelection (s);
     }
 
@@ -4476,7 +4531,7 @@ PianoRollComponent::Hover PianoRollComponent::hoverAt (juce::Point<int> p) const
 
     const auto& notes = currentPattern (engine.getSong()).notes;
     gesture::EdgeRules rules;
-    rules.allowLeft = resizeFromLeft;
+    rules.allowLeft = resizeFromLeft();
 
     // back to front: the note drawn on top wins
     for (int i = (int) notes.size() - 1; i >= 0; --i)
@@ -4486,7 +4541,7 @@ PianoRollComponent::Hover PianoRollComponent::hoverAt (juce::Point<int> p) const
         if (! edits (n) || n.key != h.key)
             continue;
 
-        if (stepslide::is (n)) // (FL's pill: its 7 px, the body alone)
+        if (nolength::is (n)) // (FL's pill: its 7 px, the body alone)
         {
             if (noteRect (n).contains (p.toFloat()))
             {
@@ -4512,6 +4567,25 @@ PianoRollComponent::Hover PianoRollComponent::hoverAt (juce::Point<int> p) const
 gesture::Target PianoRollComponent::targetAt (const Hover& h) const
 {
     return h.note >= 0 ? gesture::targetFor (h.zone) : gesture::Target::empty;
+}
+
+gesture::Action PianoRollComponent::leftActionFor (const Hover& h, juce::ModifierKeys mods) const
+{
+    const gesture::Mods m { mods.isShiftDown(), flmods::ctrl (mods), mods.isAltDown() };
+    const auto tool = tools.getTool();
+    const auto target = targetAt (h);
+    // round 190up: Ctrl+press on a note starts a box too (FL: Ctrl+click selects the note alone; Ctrl+Shift+click toggles)
+    if (m.ctrl && ! m.shift && target != gesture::Target::empty)
+        return gesture::Action::boxSelect;
+    // the Draw tool's Shift (round 190mv DE-69: FL adds in stretch mode; PR #384's LYNX extra: selects)
+    if (tool == EditTool::pencil && m.shift && ! m.ctrl)
+    {
+        if (shiftSelectsInDraw)
+            return gesture::Action::boxSelect;
+        if (target == gesture::Target::empty)
+            return gesture::Action::create;
+    }
+    return gesture::leftAction (tool, target, m, false);
 }
 
 void PianoRollComponent::updateHover (juce::Point<int> p, juce::ModifierKeys mods)
@@ -4564,12 +4638,13 @@ void PianoRollComponent::updateCursor (juce::ModifierKeys mods)
         cursor = gesture::Cursor::move;
     else if (gridArea().contains (p))
     {
-        const gesture::Mods m { mods.isShiftDown(), flmods::ctrl (mods), mods.isAltDown() };
         const auto tool = tools.getTool();
-        cursor = gesture::cursorFor (gesture::leftAction (tool, targetAt (hover), m, false), tool);
+        cursor = gesture::cursorFor (leftActionFor (hover, mods), tool);
     }
     else if (p.y >= rulerTop && p.y < headerHeight && p.x >= keyboardWidth && flmods::ctrl (mods))
         cursor = gesture::Cursor::select;
+    else if (p.y >= rulerTop && p.y < headerHeight && p.x >= keyboardWidth) // round 190tb (capture B1): FL's ruler shows the hand
+        cursor = gesture::Cursor::point;
     else if (zoomWheelArea().contains (p))
         cursor = gesture::Cursor::resizeV; // (FL: crSizeNS)
 
@@ -4599,11 +4674,19 @@ ui::Hint PianoRollComponent::hintAt (juce::Point<int> p)
         const auto& n = notes[(std::size_t) i];
         return keyName (n.key) + "  " + juce::String (juce::roundToInt (n.velocity * 100.0f)) + "%";
     };
+    // round 190tb (capture B1): FL's hint bar readouts, "1:01:00 for 1:00:00  B3 / 47" on a note and "2:10:19  G4 / 55" on
+    // the grid (the position under the mouse, the key and its number); LYNX keeps the note's velocity after them
+    auto noteReadout = [&] (int i) {
+        const auto& n = notes[(std::size_t) i];
+        return tr ("{0} for {1}", { juce::String (readout::position (song, (double) n.start, false)), juce::String (readout::length (song, (double) n.length)) })
+               + "  " + juce::String (readout::key (keyName (n.key).toStdString(), n.key)) + "  " + juce::String (juce::roundToInt (n.velocity * 100.0f)) + "%";
+    };
+    const auto at = juce::String (readout::position (song, juce::jmax (0.0, xToTick (p.x)), false));
 
     if (p.x < keyboardWidth && p.y >= headerHeight && p.y < gridArea().getBottom())
     {
         hint.text = tr ("Keyboard: [LMB] hear the key (further right = louder)  [Ctrl][LMB] select its notes  [MMB] drag: taller / shorter keys");
-        hint.value = keyName (h.key) + "  " + tr ("vel {0}", { juce::String (juce::roundToInt (keyVelocityAt (p.x, h.key) * 127.0f)) });
+        hint.value = juce::String (readout::key (keyName (h.key).toStdString(), h.key)) + "  " + tr ("vel {0}", { juce::String (juce::roundToInt (keyVelocityAt (p.x, h.key) * 127.0f)) });
         return hint;
     }
 
@@ -4641,14 +4724,23 @@ ui::Hint PianoRollComponent::hintAt (juce::Point<int> p)
     {
         hint.text = tr ("{0} lane: [LMB] drag draws  [RMB] drag draws a line  [Shift][LMB] one value  [Alt][LMB] reset  [Alt][Wheel] over a note: adjust",
                         { laneName() });
+        // round 190tb (capture B1): FL's "2:01:01  Velocity - 46%", the lane's level under the mouse (not the note's)
+        const auto lane = velocityArea();
+        const auto level = juce::jlimit (0.0f, 1.0f, (float) (lane.getBottom() - 2 - p.y) / (float) juce::jmax (1, lane.getHeight() - 8));
+        auto levelText = laneValueText (level);
+        if (levelText.isEmpty()) // (as the lane's drag says it: the percent)
+            levelText = juce::String (juce::roundToInt (level * 100.0f)) + "%";
+        hint.value = at + "  " + laneName() + " - " + levelText;
         if (h.note >= 0)
-            hint.value = noteValue (h.note);
+            hint.value << "  (" << noteValue (h.note) << ")";
         return hint;
     }
 
     if (p.y >= rulerTop && p.y < headerHeight && p.x >= keyboardWidth)
     {
         hint.text = tr ("Ruler: [LMB] position  [Alt] no snap  [Ctrl][LMB], [RMB] or [2xLMB] drag selects the notes in a time range  [Ctrl][Wheel] or a pinch: zoom  [Shift][Wheel] scroll");
+        // round 190tb (capture B1): "2:10:19  0'03''" (the time from the pattern's start at the song's tempo)
+        hint.value = at + "  " + juce::String (readout::clock (juce::jmax (0.0, xToTick (p.x)) * 60.0 / (juce::jmax (1.0, song.bpm) * ppq)));
         return hint;
     }
 
@@ -4683,9 +4775,11 @@ ui::Hint PianoRollComponent::hintAt (juce::Point<int> p)
         return hint;
     }
 
-    const gesture::Mods m { mods.isShiftDown(), flmods::ctrl (mods), mods.isAltDown() };
-    hint.text = actionHint (gesture::leftAction (tools.getTool(), targetAt (h), m, false), false);
-    hint.value = h.note >= 0 ? noteValue (h.note) : keyName (h.key);
+    const auto action = leftActionFor (h, mods);
+    // round 190up: FL's Shift toggles (the shared hint says "[Shift] adds", which the LYNX extra shiftSelectsInDraw does)
+    hint.text = action == gesture::Action::boxSelect && ! shiftSelectsInDraw ? tr ("[LMB] drag draws a selection box  [Shift] adds or takes out")
+                                                                              : actionHint (action, false);
+    hint.value = h.note >= 0 ? noteReadout (h.note) : at + "  " + juce::String (readout::key (keyName (h.key).toStdString(), h.key));
     return hint;
 }
 
@@ -5003,6 +5097,12 @@ void PianoRollComponent::stepChannel (int direction, bool withNotesOnly)
     }
 }
 
+void PianoRollComponent::runNamedOperation (undonames::Action action, const std::function<std::vector<int> (Pattern&, const std::vector<int>&)>& op)
+{
+    const AudioEngine::NamedEdit named (engine, action); // (round 190td: FL's tool names, capture F5)
+    runOperation (op);
+}
+
 void PianoRollComponent::runOperation (const std::function<std::vector<int> (Pattern&, const std::vector<int>&)>& op)
 {
     const auto target = selectionOrAll();
@@ -5015,6 +5115,18 @@ void PianoRollComponent::runOperation (const std::function<std::vector<int> (Pat
     editNotes ([&] (Pattern& p) { result = op (p, target); });
     setSelection (hadSelection ? result : std::vector<int> {});
     sortNotes();
+}
+
+// FL's "Discard lengths" (Shift+D, round 190tc, live check raw/d1 / d5): the selected notes — every note of the channel when
+// none is selected — become notes of no length (FL's pills, core/NoLength.h); one undo step, the selection kept
+void PianoRollComponent::discardLengths()
+{
+    runOperation ([] (Pattern& p, const std::vector<int>& t) {
+        for (const auto i : t)
+            if (i >= 0 && i < (int) p.notes.size())
+                nolength::make (p.notes[(std::size_t) i]);
+        return t;
+    });
 }
 
 // Round 190pm (research190oe P19): ratchets and Conditions for the selected notes (all when none is selected), the Fill
@@ -5099,9 +5211,16 @@ juce::PopupMenu PianoRollComponent::repeatsMenu()
     return menu;
 }
 
+juce::PopupMenu PianoRollComponent::customisedMoreMenu()
+{
+    auto menu = moreMenu();
+    menuui::apply (menu, "Piano Roll"); // round 190tr (#300): the user's menu (Customize › Menus)
+    return menu;
+}
+
 void PianoRollComponent::showMoreMenu()
 {
-    moreMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton));
+    customisedMoreMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&moreButton));
 }
 
 juce::PopupMenu PianoRollComponent::moreMenu()
@@ -5115,10 +5234,11 @@ juce::PopupMenu PianoRollComponent::moreMenu()
     menu.addSubMenu (tr ("Time markers"), markersMenu());
     menu.addSeparator();
     menu.addSectionHeader (tr ("Note operations (selection, or all notes)"));
-    menu.addItem (tr ("Chop to grid") + "\tCtrl+U", [this, grid] { runOperation ([grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); }); });
-    menu.addItem (tr ("Join touching notes") + "\tCtrl+G", [this] { runOperation ([] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; }); });
+    menu.addItem (tr ("Chop to grid") + "\tCtrl+U", [this, grid] { runNamedOperation (undonames::Action::noteChop, [grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); }); });
+    menu.addItem (tr ("Join touching notes") + "\tCtrl+G", [this] { runNamedOperation (undonames::Action::noteGlue, [] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; }); });
     menu.addItem (tr ("Make legato") + "\tCtrl+L", [this] { runOperation ([] (Pattern& p, const std::vector<int>& t) { noteedit::legato (p, t); return t; }); });
-    menu.addItem (tr ("Shrink to grid") + "\tShift+D", [this, grid] { runOperation ([grid] (Pattern& p, const std::vector<int>& t) { noteedit::shrinkToGrid (p, t, grid); return t; }); });
+    menu.addItem (tr ("Shrink to grid") + keyText ("pianoRoll.shrinkToGrid"), [this, grid] { runOperation ([grid] (Pattern& p, const std::vector<int>& t) { noteedit::shrinkToGrid (p, t, grid); return t; }); });
+    menu.addItem (tr ("Discard lengths") + keyText ("pianoRoll.discardLengths"), [this] { discardLengths(); }); // (FL's, round 190tc)
     menu.addItem (tr ("Quantise starts") + keyText ("pianoRoll.quantizeStarts"), [this] { quantizeOperation (0); });
     menu.addItem (tr ("Quantise starts 50% (halfway to the grid)") + keyText ("pianoRoll.quantizeHalf"), [this] { quantizeOperation (2); });
     menu.addItem (tr ("Quantise starts and lengths") + keyText ("pianoRoll.quickQuantize"), [this] { quantizeOperation (1); });
@@ -5164,7 +5284,10 @@ juce::PopupMenu PianoRollComponent::moreMenu()
             onNoteNamesChanged(); // (saved with the settings)
         repaint();
     });
-    menu.addItem (tr ("Resize notes from the left edge too") + "\tCtrl+Alt+Home", true, resizeFromLeft, [this] { resizeFromLeft = ! resizeFromLeft; });
+    // (round 190td: FL's name for it in the Pattern layout, its Edit menu's "Allow resizing from left")
+    menu.addItem ((layoutstyle::current() == layoutstyle::Style::pattern ? tr ("Allow resizing from left") : tr ("Resize notes from the left edge too"))
+                      + "\tCtrl+Alt+Home",
+                  true, resizeFromLeft(), [this] { toggleResizeFromLeft(); });
     // issue #183: FL keeps placed and dragged notes silent while the song / pattern plays; this hears them anyway
     menu.addItem (tr ("Preview notes while playing"), true, previewWhilePlaying, [] {
         previewWhilePlaying = ! previewWhilePlaying;
@@ -5288,6 +5411,15 @@ void PianoRollComponent::openMidiTools()
     openToolWindow (std::make_unique<Padded> (std::move (panel)), tr ("MIDI Tools"), "midiTools");
 }
 
+// round 190ty (issue #369): the toolbar's scale as the Chord helper's key hint (its root and degrees; no degrees without
+// a scale, or with Automatic: a guess from the notes, not the user's choice)
+std::pair<int, std::vector<int>> PianoRollComponent::chordHelperScale() const
+{
+    if (isAutoScale() || scaleIndex() <= 0 || scaleIndex() >= (int) notetools::scales().size())
+        return {};
+    return { scaleRoot(), notetools::scales()[(std::size_t) scaleIndex()].intervals };
+}
+
 void PianoRollComponent::openChordHelper()
 {
     const juce::Component::SafePointer<PianoRollComponent> safe (this);
@@ -5301,6 +5433,8 @@ void PianoRollComponent::openChordHelper()
                 t.pattern = safe->engine.getSong().currentPattern;
                 t.channel = safe->engine.getSelectedChannel();
                 t.selected = safe->selection;
+                if (const auto [root, steps] = safe->chordHelperScale(); ! steps.empty())
+                    t.editorScale = modalhelp::KeyHint (root, steps);
             }
             return t;
         },
@@ -5345,10 +5479,10 @@ juce::PopupMenu PianoRollComponent::toolsMenu()
     menu.addItem (tr ("Quick quantize 50% (halfway to the grid)") + keyText ("pianoRoll.quantizeHalf"), [this] { quantizeOperation (2); });
     tool (NoteTool::quantize, "Alt+Q");
     menu.addSeparator();
-    menu.addItem (tr ("Quick chop") + "\tCtrl+U", [this, grid] { runOperation ([grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); }); });
+    menu.addItem (tr ("Quick chop") + "\tCtrl+U", [this, grid] { runNamedOperation (undonames::Action::noteChop, [grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); }); });
     tool (NoteTool::chop, "Alt+U");
     menu.addSeparator();
-    menu.addItem (tr ("Glue notes") + "\tCtrl+G", [this] { runOperation ([] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; }); });
+    menu.addItem (tr ("Glue notes") + "\tCtrl+G", [this] { runNamedOperation (undonames::Action::noteGlue, [] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; }); });
     menu.addSeparator();
     tool (NoteTool::arpeggiate, "Alt+A");
     tool (NoteTool::strum, "Alt+S");
@@ -5817,6 +5951,12 @@ juce::PopupMenu PianoRollComponent::selectMenu()
     };
     menu.addItem (theme::mnemonic (tr ("All"), 'a') + keyText ("pianoRoll.selectAll"), [this] { selectAll(); });
     menu.addItem (theme::mnemonic (tr ("Invert selection"), 'I') + "\tShift+I", [this] { runAction ("pianoRoll.invertSelection"); });
+    // round 190ta: FL's next three Select items (pianoroll-0227..0229), as the Playlist's
+    // (FL 2026 live, raw/fl-pr-select.png: enabled with nothing selected too; then the view's span, as the Playlist's)
+    menu.addItem (tr ("Select time around selection") + keyText ("pianoRoll.selectTimeAround"), [this] { runAction ("pianoRoll.selectTimeAround"); });
+    const auto hasTime = timeFrom >= 0 && timeTo > timeFrom;
+    menu.addItem (tr ("Select previous time") + keyText ("pianoRoll.timePrevious"), hasTime, false, [this] { runAction ("pianoRoll.timePrevious"); });
+    menu.addItem (tr ("Select next time") + keyText ("pianoRoll.timeNext"), hasTime, false, [this] { runAction ("pianoRoll.timeNext"); });
     menu.addItem (theme::mnemonic (tr ("Deselect"), 'D') + "\tEsc", ! selection.empty(), false, [this] { setSelection ({}); });
     menu.addSeparator();
     // FL's Select items with their keys (round 168g): they add to the selection
@@ -6111,6 +6251,20 @@ bool PianoRollComponent::runAction (const std::string& id)
         || id == "pianoRoll.transposeUp" || id == "pianoRoll.transposeDown" || id == "pianoRoll.octaveUp" || id == "pianoRoll.octaveDown"
         || id == "pianoRoll.shiftLeft" || id == "pianoRoll.shiftRight")
         return editKeyAction (id); // (issue #327, round 190sj)
+    // round 190tb (capture 190tb B3x, core/ArrowKeys.h): the arrows alone. FL scrolls the view — Up / Down three semitones,
+    // Left / Right a few pixels — and the selection stays (Shift+arrows move it); the Clip-launch and Simple layouts, and
+    // the LYNX extra, move the selection as before
+    if (id == "pianoRoll.arrowUp" || id == "pianoRoll.arrowDown" || id == "pianoRoll.arrowLeft" || id == "pianoRoll.arrowRight")
+    {
+        if (! arrowkeys::plainScrolls (layoutstyle::current() == layoutstyle::Style::pattern))
+            return editKeyAction (is ("pianoRoll.arrowUp") ? "pianoRoll.transposeUp" : is ("pianoRoll.arrowDown") ? "pianoRoll.transposeDown"
+                                  : is ("pianoRoll.arrowLeft") ? "pianoRoll.shiftLeft" : "pianoRoll.shiftRight");
+        if (is ("pianoRoll.arrowUp") || is ("pianoRoll.arrowDown"))
+            glideBy (0.0, (is ("pianoRoll.arrowUp") ? -1.0 : 1.0) * arrowkeys::pianoRollRowsPerKey * rowHeight, true);
+        else
+            glideBy ((is ("pianoRoll.arrowLeft") ? -1.0 : 1.0) * arrowkeys::pianoRollPixelsPerKey / pixelsPerTick, 0.0, true);
+        return true;
+    }
     if (is ("pianoRoll.arpeggiate")) openNoteTool (NoteTool::arpeggiate);
     else if (is ("pianoRoll.strum")) openNoteTool (NoteTool::strum);
     else if (is ("pianoRoll.flip")) openNoteTool (NoteTool::flip);
@@ -6142,6 +6296,12 @@ bool PianoRollComponent::runAction (const std::string& id)
     else if (is ("pianoRoll.quantizeStarts")) quantizeOperation (0);
     else if (is ("pianoRoll.quickQuantize")) quantizeOperation (1);
     else if (is ("pianoRoll.quantizeHalf")) quantizeOperation (2);
+    else if (is ("pianoRoll.discardLengths")) discardLengths(); // FL's Shift+D (round 190tc)
+    else if (is ("pianoRoll.shrinkToGrid"))
+    {
+        const auto grid = gridTicks();
+        runOperation ([grid] (Pattern& p, const std::vector<int>& t) { noteedit::shrinkToGrid (p, t, grid); return t; });
+    }
     else if (is ("pianoRoll.colourSelected")) colourSelection (noteColour);
     else if (is ("pianoRoll.selectByColour"))
     {
@@ -6150,6 +6310,9 @@ bool PianoRollComponent::runAction (const std::string& id)
         selectByColour (! selection.empty() && selection.front() < (int) notes.size() ? notes[(std::size_t) selection.front()].colour : noteColour);
     }
     else if (is ("pianoRoll.invertSelection")) setSelection (notetools::invertSelection (channelNotes(), selection));
+    else if (is ("pianoRoll.selectTimeAround")) selectTimeAroundSelection(); // round 190ta
+    else if (is ("pianoRoll.timePrevious")) moveTimeSelection (-1);
+    else if (is ("pianoRoll.timeNext")) moveTimeSelection (1);
     // round 168g: FL's View / Select / Stamp / Edit / File items
     else if (is ("pianoRoll.gridHighlights"))
     {
@@ -6172,6 +6335,13 @@ bool PianoRollComponent::runAction (const std::string& id)
         if (EditorGlobals::get().onOptionsChanged)
             EditorGlobals::get().onOptionsChanged();
         stackedLanesChanged();
+    }
+    else if (is ("pianoRoll.shiftSelectsInDraw"))
+    {
+        shiftSelectsInDraw = ! shiftSelectsInDraw;
+        if (EditorGlobals::get().onOptionsChanged)
+            EditorGlobals::get().onOptionsChanged();
+        repaint();
     }
     else if (is ("pianoRoll.showChordName"))
     {
@@ -6295,6 +6465,10 @@ void PianoRollComponent::wheelNoteProperty (int note, float deltaY, bool fine, j
     const auto now = juce::Time::getMillisecondCounter();
     const auto newBurst = now - lastWheelEdit > 700; // one undo step per burst of wheel moves
     lastWheelEdit = now;
+    // round 190td (item 72): FL's "piano roll increase / decrease velocity" (capture B6)
+    engine.nameNextStep (laneId() != laneVelocity ? undonames::Action::noteProperties
+                         : deltaY > 0.0f          ? undonames::Action::noteVelocityUp
+                                                  : undonames::Action::noteVelocityDown);
     editNotes ([&] (Pattern& p) {
         for (auto i : targets)
         {
@@ -6391,7 +6565,7 @@ void PianoRollComponent::touchLongPress (const juce::MouseEvent& rightClick)
         }
         lastTouchActionForSnapshot = "menu";
         if (! ui::showingForShots())
-            moreMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (
+            customisedMoreMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (
             juce::Rectangle<int> (1, 1).withPosition (localPointToGlobal (rightClick.getPosition()))));
         return;
     }
@@ -6543,6 +6717,7 @@ void PianoRollComponent::mouseWheelMove (const juce::MouseEvent& e, const juce::
             const auto newBurst = now - lastWheelEdit > 700;
             lastWheelEdit = now;
             const auto ticks = (wheel.deltaY > 0 ? 1 : -1) * gridTicks();
+            engine.nameNextStep (undonames::Action::noteShift); // (round 190td: "piano roll shift note")
             editNotes ([this, ticks] (Pattern& p) {
                 auto deltaTicks = ticks;
                 auto deltaKeys = 0;
@@ -6667,11 +6842,12 @@ void PianoRollComponent::copyGhostNotes()
     const auto count = (int) ghosts.size();
     clipboard = std::move (ghosts);
     publishNotes();
-    ui::postHint ({ tr ("Copied {0} ghost notes: Ctrl+V pastes them into this channel", { juce::String (count) }) }, 2500);
+    ui::postHint ({ trKeys ("Copied {0} ghost notes: {1} pastes them into this channel", { juce::String (count), ui::keytext::action ("pianoRoll.paste") }) }, 2500);
 }
 
 void PianoRollComponent::paste()
 {
+    const AudioEngine::NamedEdit named (engine, undonames::Action::notePaste); // (round 190td: "piano roll paste", capture F5)
     // issue #232 (round 190nz): notes copied in another LYNX SHARE window paste here, on the channel being edited
     auto incoming = windowclip::incoming (crossclipboard::Kind::notes);
     if (incoming && ! incoming->notes.empty())
@@ -6742,6 +6918,7 @@ void PianoRollComponent::duplicateSelection()
 
 void PianoRollComponent::quantizeOperation (int kind)
 {
+    const AudioEngine::NamedEdit named (engine, undonames::Action::noteQuantize); // (round 190td: "piano roll quick quantize")
     const auto grid = gridTicks();
     runOperation ([grid, kind] (Pattern& p, const std::vector<int>& t) {
         if (kind == 1)
@@ -6756,6 +6933,8 @@ void PianoRollComponent::nudge (std::int64_t ticks, int keys)
 {
     if (selection.empty())
         return;
+    // round 190td (item 72): FL names these "piano roll transpose note" / "piano roll shift note" (captures B3x)
+    const AudioEngine::NamedEdit named (engine, keys != 0 ? undonames::Action::noteTranspose : undonames::Action::noteShift);
 
     // folded to the scale (round 166d): Up / Down step through the shown keys (an octave stays an octave)
     if (folded() && keys != 0 && std::abs (keys) < 12)
@@ -6851,7 +7030,9 @@ bool PianoRollComponent::handleKey (const juce::KeyPress& key)
     if (code == juce::KeyPress::escapeKey)
     {
         // (issue #217, round 190ng: an Esc with nothing selected is left to the main window, which closes the Piano roll as FL)
-        if (selection.empty() && timeFrom < 0)
+        // (round 190td, D1: with "Esc clears the selection first" off, the selection stays and the Piano roll closes, as FL)
+        if (! escclose::clearsSelection (! selection.empty() || timeFrom >= 0, escclose::clearsSelectionFirst(), escclose::enabled(),
+                                         layoutstyle::current() == layoutstyle::Style::pattern))
             return false;
         setSelection ({});
         setTimeSelection (-1, -1);
@@ -6875,7 +7056,7 @@ bool PianoRollComponent::handleKey (const juce::KeyPress& key)
 
     if (cmd && alt && code == juce::KeyPress::homeKey)
     {
-        resizeFromLeft = ! resizeFromLeft;
+        toggleResizeFromLeft();
         return true;
     }
 
@@ -6883,13 +7064,13 @@ bool PianoRollComponent::handleKey (const juce::KeyPress& key)
     // actions (pianoRoll.quickQuantize / quantizeStarts / quantizeHalf) so they can be reassigned.
     if (cmd && ! shift && ! alt && letter == 'U') // (round 190rw: Ctrl+Shift+U is the key map's pianoRoll.liveQuantizeSettings)
     {
-        runOperation ([grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); });
+        runNamedOperation (undonames::Action::noteChop, [grid] (Pattern& p, const std::vector<int>& t) { return noteedit::chop (p, t, grid); });
         return true;
     }
 
     if (cmd && letter == 'G')
     {
-        runOperation ([] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; });
+        runNamedOperation (undonames::Action::noteGlue, [] (Pattern& p, const std::vector<int>& t) { noteedit::join (p, t); return std::vector<int> {}; });
         return true;
     }
 
@@ -6899,11 +7080,7 @@ bool PianoRollComponent::handleKey (const juce::KeyPress& key)
         return true;
     }
 
-    if (shift && ! cmd && ! alt && letter == 'D')
-    {
-        runOperation ([grid] (Pattern& p, const std::vector<int>& t) { noteedit::shrinkToGrid (p, t, grid); return t; });
-        return true;
-    }
+    // (Shift+D: the key map's pianoRoll.discardLengths, FL's; Shrink to grid is pianoRoll.shrinkToGrid with no key, round 190tc)
 
     if (cmd && shift && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey))
     {
@@ -7074,10 +7251,16 @@ void PianoRollComponent::changeListenerCallback (juce::ChangeBroadcaster*)
     if (engine.getSongStamp() != knownKeysStamp)
     {
         auto now = keysInOrder();
-        if (engine.getHistoryStepStamp() > knownKeysStamp && knownKeysStamp != 0 && drag == Drag::none && ! selection.empty()
-            && song.currentPattern == knownPattern && engine.getSelectedChannel() == knownChannel)
+        // round 190td (item 75): FL 2026 shows the notes an undo brought back selected (capture 190td F2a)
+        if (engine.getHistoryStepStamp() > knownKeysStamp && knownKeysStamp != 0 && drag == Drag::none
+            && (! selection.empty() || now.size() > knownKeys.size()) && song.currentPattern == knownPattern
+            && engine.getSelectedChannel() == knownChannel)
         {
-            setSelection (selkeep::remap (knownKeys, selection, now));
+            auto kept = selkeep::remap (knownKeys, selection, now, true);
+            const auto& notes = currentPattern (song).notes; // (only notes this view edits: another channel's stay unselected)
+            kept.erase (std::remove_if (kept.begin(), kept.end(), [&] (int i) { return i < 0 || i >= (int) notes.size() || ! edits (notes[(std::size_t) i]); }),
+                        kept.end());
+            setSelection (kept);
             knownNoteCount = count;
         }
         knownKeys = std::move (now);
@@ -7392,6 +7575,32 @@ bool PianoRollComponent::playheadFrame (double nowMs)
     return playing || moved || feel;
 }
 // --- round 168g: FL's Piano roll File / Edit / View items ----------------------------------------------------------------
+
+// Round 190ta (the 0.1.33 REA gap-hunt): FL's Select › Select time around selection (Ctrl+Enter), as the Playlist's (FL
+// FUN_00eb1b90 → FUN_00e4ea50): the time selection spans the selected notes, or the view when none is selected; the same
+// span again clears it
+void PianoRollComponent::selectTimeAroundSelection()
+{
+    const auto& notes = currentPattern (engine.getSong()).notes;
+    auto span = noteedit::spanOf (notes, selection);
+    if (span.first < 0)
+        span = { (std::int64_t) std::llround (std::max (0.0, scrollTicks)), (std::int64_t) std::llround (std::max (0.0, xToTick (gridArea().getRight()))) };
+    if (span.second <= span.first)
+        return;
+    if (span.first == timeFrom && span.second == timeTo)
+        setTimeSelection (-1, -1);
+    else
+        setTimeSelection (span.first, span.second);
+}
+
+// FL's Select previous / next time (Ctrl+Left / Ctrl+Right, FUN_00e43ea0 with Tag -1 / +1): the time selection moves by its
+// own length, not before the pattern's start
+void PianoRollComponent::moveTimeSelection (int direction)
+{
+    const auto moved = noteedit::movedTimeSelection (timeFrom, timeTo, direction);
+    if (moved.first >= 0)
+        setTimeSelection (moved.first, moved.second);
+}
 
 void PianoRollComponent::setTimeSelection (std::int64_t from, std::int64_t to)
 {
@@ -7746,6 +7955,8 @@ juce::PopupMenu PianoRollComponent::editMenu()
     menu.addItem (tr ("Transpose down") + keyText ("pianoRoll.transposeDown"), ! selection.empty(), false, [this] { nudge (0, -1); });
     menu.addItem (tr ("Transpose one octave up") + keyText ("pianoRoll.octaveUp"), ! selection.empty(), false, [this] { nudge (0, 12); });
     menu.addItem (tr ("Transpose one octave down") + keyText ("pianoRoll.octaveDown"), ! selection.empty(), false, [this] { nudge (0, -12); });
+    // FL 2026's next item (live check round 190tc, raw/d7c): the selection, all notes when none is selected
+    menu.addItem (tr ("Discard lengths") + keyText ("pianoRoll.discardLengths"), ! channelNotes().empty(), false, [this] { discardLengths(); });
     menu.addSeparator();
     menu.addItem (tr ("Insert space") + keyText ("pianoRoll.insertSpace"), hasTime, false, [this] { runAction ("pianoRoll.insertSpace"); });
     menu.addItem (tr ("Slice & insert space") + keyText ("pianoRoll.sliceInsertSpace"), hasTime, false, [this] { runAction ("pianoRoll.sliceInsertSpace"); });
@@ -7785,6 +7996,8 @@ juce::PopupMenu PianoRollComponent::viewMenu()
     menu.addSubMenu (tr ("Scale highlighting"), scaleHighlightMenu()); // (round 190jv; FL's EEAutoKeyMenu)
     menu.addItem (tr ("Show chord name for selection") + keyText ("pianoRoll.showChordName"), true, showChordName,
                   [this] { runAction ("pianoRoll.showChordName"); });
+    menu.addItem (tr ("Shift selects with the Draw tool too, and only adds (LYNX)") + keyText ("pianoRoll.shiftSelectsInDraw"), true,
+                  shiftSelectsInDraw, [this] { runAction ("pianoRoll.shiftSelectsInDraw"); }); // (PR #384; a LYNX extra, round 190up)
     menu.addItem (tr ("Background waveform") + keyText ("pianoRoll.backgroundWave"), true, isBackgroundWaveShown(),
                   [this] { runAction ("pianoRoll.backgroundWave"); });
     menu.addItem (tr ("Ruler: song bars (LYNX)") + keyText ("pianoRoll.songBarsRuler"), true, songBarsRuler, [this] { runAction ("pianoRoll.songBarsRuler"); });
@@ -7977,9 +8190,14 @@ juce::PopupMenu PianoRollComponent::degreeOptionsMenu()
 // notes first): a root keeps the scale, a scale keeps the root; for a new marker the root shown is the key in force there
 juce::PopupMenu PianoRollComponent::keyChoiceMenu (const keyregions::State& current, std::function<void (keyregions::State)> pick)
 {
+    return keyChoiceMenu (current, scaleTonic(), std::move (pick));
+}
+
+juce::PopupMenu PianoRollComponent::keyChoiceMenu (const keyregions::State& current, int tonic, std::function<void (keyregions::State)> pick)
+{
     juce::PopupMenu menu;
     const auto isKey = current.kind == keyregions::State::key;
-    const auto root = isKey ? current.value.root : juce::jmax (0, scaleTonic());
+    const auto root = isKey ? current.value.root : juce::jmax (0, tonic);
     const auto scale = isKey ? current.value.flScale : keyregions::majorScale();
     menu.addSectionHeader (tr ("Root note"));
     for (int r = 0; r < 12; ++r)
@@ -8006,6 +8224,27 @@ juce::PopupMenu PianoRollComponent::markersMenu()
     juce::PopupMenu menu;
     menu.addItem (tr ("Add one...") + keyText ("pianoRoll.markerAdd"), [this] { runAction ("pianoRoll.markerAdd"); });
     menu.addItem (tr ("Add auto") + keyText ("pianoRoll.markerAuto"), [this] { runAction ("pianoRoll.markerAuto"); });
+    {
+        // round 190ta: FL's "Add two..." (EEMarkerAddTwoMenu, between Add auto and Add one every; live check 11-30): greyed
+        // without a time selection; FL's "Marker base name" prompt, then "<name> - start" / "<name> - end" at its two ends
+        const auto from = timeFrom, to = timeTo;
+        menu.addItem (tr ("Add two..."), from >= 0 && to > from, false, [this, from, to] { askMarkerPair (from, to); });
+    }
+    {
+        // round 190ta: FL's "Add one every" › Bar / 2 / 4 / 8 bars (EEMarkerAddEvery*Menu, after Add auto as in FL's EEMenu):
+        // the time selection, else the whole pattern
+        juce::PopupMenu every;
+        for (auto [bars, text] : { std::pair { 1, TR_NOOP ("Bar") }, { 2, TR_NOOP ("2 bars") }, { 4, TR_NOOP ("4 bars") }, { 8, TR_NOOP ("8 bars") } })
+            every.addItem (tr (text), [this, bars = bars] {
+                const auto from = timeFrom, to = timeTo;
+                engine.editSong ([bars, from, to] (Song& s) {
+                    auto& p = currentPattern (s);
+                    noteedit::addPatternMarkersEvery (p, bars, from, to, p.effectiveLength (s.meter()), s.meter());
+                });
+                repaint();
+            });
+        menu.addSubMenu (tr ("Add one every"), every);
+    }
     menu.addItem (tr ("Add time signature change...") + keyText ("pianoRoll.markerSignature"), [this] { runAction ("pianoRoll.markerSignature"); });
     {
         // round 190nu: FL's "Add key marker" (at the time selection's start, else the playhead, as the other markers here)
@@ -8013,6 +8252,20 @@ juce::PopupMenu PianoRollComponent::markersMenu()
         const auto tick = markerKeyTick();
         const auto here = keyregions::stateAt (currentPattern (engine.getSong()), tick);
         menu.addSubMenu (tr ("Add key marker"), keyChoiceMenu (here, [this, tick] (keyregions::State s) { addKeyMarker (tick, s); }));
+    }
+    const auto any = ! currentPattern (engine.getSong()).markers.empty();
+    // round 190ta: FL's Time markers › "Delete" (EEMarkerDelAllMenu, FL's last item, after Add key marker): the markers in the
+    // time selection, else every marker (the Playlist's item since #281); enabled with no marker too, as FL's (live 11-30)
+    menu.addItem (tr ("Delete"), [this] {
+        const auto from = timeFrom, to = timeTo;
+        engine.editSong ([from, to] (Song& s) { noteedit::deletePatternMarkersIn (currentPattern (s), from, to); });
+        repaint();
+    });
+    // LYNX's own items after FL's (round 190ta, the coordinator's review of pair 04): the key region over the time selection
+    // (round 190nu) and Delete all markers
+    menu.addSeparator();
+    {
+        const auto here = keyregions::stateAt (currentPattern (engine.getSong()), markerKeyTick());
         const auto hasTime = timeFrom >= 0 && timeTo > timeFrom;
         const auto from = timeFrom, to = timeTo;
         menu.addSubMenu (tr ("Key region for the time selection"),
@@ -8020,8 +8273,6 @@ juce::PopupMenu PianoRollComponent::markersMenu()
                                         [this, from, to] (keyregions::State s) { addKeyRegion (from, to, s); }),
                          hasTime);
     }
-    const auto any = ! currentPattern (engine.getSong()).markers.empty();
-    menu.addSeparator();
     menu.addItem (tr ("Delete all markers"), any, false, [this] {
         engine.editSong ([] (Song& s) { currentPattern (s).markers.clear(); });
         repaint();
@@ -8042,6 +8293,24 @@ std::int64_t PianoRollComponent::markerKeyTick() const
     const auto bar = engine.getSong().barTicks();
     const auto at = (std::int64_t) left;
     return at % bar > bar / 2 ? (at / bar + 1) * bar : at / bar * bar;
+}
+
+void PianoRollComponent::askMarkerPair (std::int64_t from, std::int64_t to)
+{
+    // FL's TNameEditForm "Marker base name", empty at first (round 190ta)
+    auto* window = new juce::AlertWindow (tr ("Marker base name"), {}, juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("name", {});
+    window->addButton (tr ("OK"), 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton (tr ("Cancel"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<PianoRollComponent> safe (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safe, from, to, window] (int result) {
+                                 if (result != 1 || safe == nullptr)
+                                     return;
+                                 const auto base = window->getTextEditorContents ("name").trim().toStdString();
+                                 safe->engine.editSong ([from, to, base] (Song& s) { noteedit::addPatternMarkerPair (currentPattern (s), from, to, base); });
+                                 safe->repaint();
+                             }),
+                             true);
 }
 
 void PianoRollComponent::editPatternMarker (std::int64_t tick, int existing)

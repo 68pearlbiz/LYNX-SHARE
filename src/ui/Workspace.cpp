@@ -1,4 +1,7 @@
 #include "ui/Workspace.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
+#include "core/ViewExtras.h" // round 190so (#305)
+#include "core/KeyMap.h" // round 190uk (the Browser key of the empty-desktop line)
 #include "engine/SafeWrite.h"
 #include "ui/HowTo.h" // round 190qx
 #include "ui/Motion.h"
@@ -509,7 +512,7 @@ private:
             g.setColour (frame.isFocusedPanel() ? colour::textPrimary : colour::textSecondary);
             g.setFont (font (type::body, true));
             g.drawFittedText (frame.getTitle(), getLocalBounds().withTrimmedLeft (4 + menuSize + 6).withTrimmedRight (8),
-                              juce::Justification::centredLeft, 1, 0.9f);
+                              juce::Justification::centredLeft, 1, 1.0f);
         }
 
         ui::Hint hintAt (juce::Point<int> p) override { return frame.hintAt (p); }
@@ -1826,7 +1829,11 @@ void Workspace::paint (juce::Graphics& g)
         // issue #305 (round 190ri, yannikthegenius): the only useful thing on an empty desktop was a small line in the disabled
         // text colour, lost on the dark backdrop and on any workspace image. Now LYNX's empty-state card (Onboarding.cpp's
         // EmptyHintCard: bg2, the strong border, 8 px corners) with the line at the title size in the primary text colour
-        const auto text = tr ("F5 Playlist   F6 Channel Rack   F7 Piano Roll   F9 Mixer   Alt+F8 Browser");
+        // (round 190uk: the Browser's key on this platform: GNOME keeps Alt+F8 for resizing windows, LYNX uses Shift+Alt+F8;
+        // issue #393: the panels' keys from the live key map, as the platform writes them: ⌥F8 on a Mac)
+        const auto text = trKeys ("{0} Playlist   {1} Channel Rack   {2} Piano Roll   {3} Mixer   {4} Browser",
+                                  { ui::keytext::action ("panel.playlist"), ui::keytext::action ("panel.channelRack"), ui::keytext::action ("panel.pianoRoll"),
+                                    ui::keytext::action ("panel.mixer"), ui::keytext::action ("panel.browser") });
         const auto area = room.reduced (20);
         const juce::Font lineFont (font (type::title));
         const auto textWidth = textcache::stringWidth (lineFont, text);
@@ -1838,8 +1845,36 @@ void Workspace::paint (juce::Graphics& g)
         g.drawRoundedRectangle (card.reduced (0.5f), 8.0f, 1.0f);
         g.setFont (lineFont);
         g.setColour (colour::textPrimary);
-        g.drawFittedText (text, card.toNearestInt().reduced (16, 0), juce::Justification::centred, 1, 0.6f);
+        if (! emptyworkspace::doubleClick)
+        {
+            g.drawFittedText (text, card.toNearestInt().reduced (16, 0), juce::Justification::centred, 1, 1.0f);
+            return;
+        }
+        // round 190so (issue #305, LYNX extra, on): a double click here shows the Playlist; the card's second line says so
+        const auto second = tr ("Double-click here to show the Playlist");
+        const juce::Font secondFont (font (type::body));
+        const auto tall = card.withSizeKeepingCentre (card.getWidth(), lineFont.getHeight() + secondFont.getHeight() + 36.0f);
+        g.setColour (colour::bg2.withAlpha (0.96f));
+        g.fillRoundedRectangle (tall, 8.0f);
+        g.setColour (colour::borderStrong);
+        g.drawRoundedRectangle (tall.reduced (0.5f), 8.0f, 1.0f);
+        auto inner = tall.toNearestInt().reduced (16, 14);
+        g.setColour (colour::textPrimary);
+        g.drawFittedText (text, inner.removeFromTop ((int) std::ceil (lineFont.getHeight())), juce::Justification::centred, 1, 1.0f);
+        inner.removeFromTop (6);
+        g.setFont (secondFont);
+        g.setColour (colour::textSecondary);
+        g.drawFittedText (second, inner, juce::Justification::centred, 1, 1.0f);
     }
+}
+
+// Round 190so (issue #305, LYNX extra "Double-click the empty workspace to show the Playlist", on): FL 2026 does nothing on a
+// double click there (live check 190so); here it shows the Playlist (and brings it to the front)
+void Workspace::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (! emptyworkspace::doubleClick || e.eventComponent != this || ! e.mods.isLeftButtonDown())
+        return;
+    show (Panel::playlist);
 }
 
 void Workspace::resetLayout()

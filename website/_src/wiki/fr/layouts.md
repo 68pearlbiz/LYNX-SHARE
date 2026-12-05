@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![La disposition par lancement de clips : une grille de clips et de scènes à gauche, la Pipette et la Playlist à droite](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Quand vous ouvrez un set Live, ses clips de session et ses scènes vont dans la 
 
 `Vue › Style de disposition › Disposition simple` est une fenêtre unique avec les pistes et la timeline, dans le style de BandLab et de FL Studio Mobile, et convient à un premier morceau. `Vue › Panneau de la piste` affiche sous la timeline un dock pour la piste sélectionnée, avec les onglets `Effets`, `Instrument`, `Clavier` et `Éditeur`. Dans cette disposition, le menu `Aide` propose `Tour de la première chanson` et `Écran d'accueil...`, qui offre un premier morceau en sept étapes, un morceau de démonstration ou un projet vide. Voir [Disposition simple](/wiki/simple-layout/).
 
-`Paroles et notes` et `Correspondance de référence...` du menu `Vue`, et `Voix claire` dans le menu d'un insert du Mixer, existent dans toutes les dispositions. Dans la disposition simple, `Voix claire` est aussi dans le menu d'une piste.
+`Paroles`, `Notes` et `Correspondance de référence...` du menu `Vue`, et `Voix claire` dans le menu d'un insert du Mixer, existent dans toutes les dispositions. Dans la disposition simple, `Voix claire` est aussi dans le menu d'une piste.
 
 ## Revenir en arrière
 
@@ -78,6 +78,7 @@ Choisissez `Vue › Style de disposition › Disposition Pattern (par défaut)`.
 - Les actions suivantes existent pour les clips, pas pour les scènes.
 - Les couloirs d'automation activés à la main dans la disposition par lancement de clips ne sont pas conservés quand vous revenez en arrière.
 - Avec la disposition Pattern sélectionnée, rien de la grille n'est chargé.
+- Dans la disposition par lancement de clips, le morceau continue de jouer après son dernier clip, comme l'Arrangement d'Ableton Live, si bien que les clips lancés continuent de jouer. Avec la zone de boucle activée, il boucle. Les dispositions Pattern et simple reviennent au début à la fin du morceau, comme FL Studio.
 
 ## Voir aussi
 

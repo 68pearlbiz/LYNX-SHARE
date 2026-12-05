@@ -136,7 +136,7 @@ U canon (const Song& in)
     if (s.arrangements.empty())
         s.arrangements.push_back ({ "Arrangement 1", {}, 0, 0, {} });
     const auto current = std::clamp (s.currentArrangement, 0, (int) s.arrangements.size() - 1);
-    s.arrangements[(std::size_t) current].clips = std::move (s.playlist);
+    s.arrangements[(std::size_t) current].clips = std::move (s.playlist.edit());
     s.playlist.clear();
     s.arrangements[(std::size_t) current].blocks = std::move (s.blocks); // Pattern Blocks (round 170f) likewise
     s.blocks.clear();
@@ -300,6 +300,11 @@ std::vector<std::uint64_t> uidsOf (const std::vector<T>& list)
     for (const auto& e : list)
         out.push_back (e.uid);
     return out;
+}
+template <typename T>
+std::vector<std::uint64_t> uidsOf (const CowVector<T>& list) // (round 190sz: the channel list)
+{
+    return uidsOf (list.vec());
 }
 
 Pattern headerOf (const Pattern& p)
@@ -812,9 +817,9 @@ void apply (Song& target, const Patch& patch, const std::function<bool (const Ke
                 s.initialValues = up.s.initialValues;
                 break;
             case Kind::order:
-                reorderBy (s.channels, uidsOf (up.s.channels));
+                reorderBy (s.channels.edit(), uidsOf (up.s.channels));
                 reorderBy (s.patterns, uidsOf (up.s.patterns));
-                reorderBy (s.automations, uidsOf (up.s.automations));
+                reorderBy (s.automations.edit(), uidsOf (up.s.automations));
                 reorderBy (s.arrangements, uidsOf (up.s.arrangements));
                 break;
             case Kind::arrangement:
@@ -1585,6 +1590,33 @@ const char* keptLocalName (KeptLocal item)
 bool keepsOwnSettings (const std::string& guestVersion, const std::string& hostVersion)
 {
     return ! guestVersion.empty() && guestVersion != hostVersion && safety::compareVersions (guestVersion, settingsSyncSince) < 0;
+}
+
+// round 190uy
+bool missesInsertItems (const std::string& otherVersion, const std::string& ownVersion)
+{
+    return ! otherVersion.empty() && otherVersion != ownVersion && safety::compareVersions (otherVersion, insertItemsSince) < 0
+        && safety::compareVersions (ownVersion, insertItemsSince) >= 0;
+}
+
+std::string savedByOf (const std::string& json)
+{
+    const auto key = json.find ("\"savedBy\"");
+    if (key == std::string::npos)
+        return {};
+    auto i = key + 9;
+    while (i < json.size() && (json[i] == ' ' || json[i] == '\t' || json[i] == '\r' || json[i] == '\n' || json[i] == ':'))
+        ++i;
+    if (i >= json.size() || json[i] != '"')
+        return {};
+    const auto end = json.find ('"', ++i);
+    if (end == std::string::npos || end == i || end - i > 32)
+        return {};
+    const auto version = json.substr (i, end - i);
+    for (const char c : version)
+        if (! ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-'))
+            return {};
+    return version;
 }
 
 } // namespace lynx::live

@@ -1,4 +1,5 @@
 #include "ui/SimpleDock.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "engine/SafeWrite.h"
 #include "core/PluginPicks.h" // round 190qi
 #include "ui/TrackerComponent.h"
@@ -18,6 +19,7 @@
 #include "core/SimpleSteps.h"
 #include "core/SmartControls.h"
 #include "core/SimpleTracks.h"
+#include "core/TrackOnly.h" // round 190uq: notesChannelOf
 #include "core/SoundLibrary.h"
 #include "engine/AudioEngine.h"
 #include "engine/PluginHost.h"
@@ -373,8 +375,9 @@ public:
             const auto t = insert;
             if (t < 0 || ! hasEffects())
                 return;
-            const auto on = ! mixerops::anyEffectEnabled (engine.getSong(), t);
-            engine.editSong ([t, on] (Song& s) { mixerops::setAllEffectsEnabled (s, t, on); });
+            // round 190to (item 96): the insert's effects switch (FL's per-insert flag): the cards keep their own switches
+            const auto on = ! mixerops::effectsOn (engine.getSong(), t);
+            engine.editSong (undonames::Action::effectsSwitch, [t, on] (Song& s) { mixerops::setEffectsOn (s, t, on); });
         };
         addAndMakeVisible (bypassButton);
 
@@ -512,7 +515,7 @@ public:
         presetButton.setButtonText (name + glyph (" \xe2\x96\xbe"));
         saveButton.setEnabled (! fx.empty());
         bypassButton.setEnabled (! fx.empty());
-        if (const auto off = ! fx.empty() && ! mixerops::anyEffectEnabled (song, insert); off != bypassButton.bypassed)
+        if (const auto off = ! fx.empty() && ! mixerops::effectsOn (song, insert); off != bypassButton.bypassed)
         {
             bypassButton.bypassed = off;
             bypassButton.repaint();
@@ -1114,7 +1117,7 @@ public:
         name.setFont (font (type::title, true));
         name.setColour (juce::Label::textColourId, colour::textPrimary);
         name.setJustificationType (juce::Justification::centred);
-        name.setMinimumHorizontalScale (0.7f);
+        name.setMinimumHorizontalScale (1.0f);
         addAndMakeVisible (name);
         styleCaption (detail, {});
         detail.setJustificationType (juce::Justification::centred);
@@ -1516,7 +1519,7 @@ private:
         }
         juce::String getTooltipForRow (int) override
         {
-            return page.from == From::plugins ? tr ("Click to load this plugin on the track and hear it (Ctrl+Z goes back)")
+            return page.from == From::plugins ? trKeys ("Click to load this plugin on the track and hear it ({0} goes back)", { ui::keytext::action ("edit.undo") })
                                               : tr ("Click to use this sound; the arrow plays it without choosing it");
         }
         InstrumentPage& page;
@@ -1700,8 +1703,10 @@ public:
             refreshControls (pattern);
             return;
         }
-        if (channel >= 0 && engine.getSelectedChannel() != channel)
-            engine.setSelectedChannel (channel); // (the Piano roll shows the selected channel's notes)
+        // (the Piano roll shows the selected channel's notes: the track's instrument, or round 190uq the channel that plays
+        // the clip's notes when they are all another channel's, never an empty roll over notes the clip plays)
+        if (const auto edit = trackonly::notesChannelOf (song, pattern, channel); edit >= 0 && engine.getSelectedChannel() != edit)
+            engine.setSelectedChannel (edit);
         if (! takenBack && (editor == nullptr || dockedPattern != pattern || song.currentPattern != pattern) && hooks.dockPianoRoll)
         {
             if (auto* e = hooks.dockPianoRoll (pattern))
@@ -2093,7 +2098,7 @@ public:
                 fillRoundRect (g, r, radius::md, fill);
                 g.setColour (ink);
                 g.setFont (font (ui::simplelook::largeControls() ? type::body : type::small, true));
-                g.drawFittedText (utf8 (c->name), r.reduced (6.0f, 4.0f).withTrimmedTop (12.0f).toNearestInt(), juce::Justification::centredLeft, 2, 0.8f);
+                g.drawFittedText (utf8 (c->name), r.reduced (6.0f, 4.0f).withTrimmedTop (12.0f).toNearestInt(), juce::Justification::centredLeft, 2, 1.0f);
             }
             else
             {
@@ -2141,7 +2146,7 @@ public:
         const auto title = tr ("Pad {0}", { juce::String (selected + 1) })
                            + (has ? juce::String::fromUTF8 (" \xc2\xb7 ") + utf8 (c->name) : juce::String())
                            + juce::String::fromUTF8 ("  \xc2\xb7  ") + tr ("key {0}", { juce::String::charToString ((juce::juce_wchar) simplepads::typingKey (selected)) });
-        g.drawFittedText (title, titleArea, juce::Justification::centredLeft, 1, 0.8f);
+        g.drawFittedText (title, titleArea, juce::Justification::centredLeft, 1, 1.0f);
         const auto w = waveArea.toFloat();
         fillRoundRect (g, w, radius::md, colour::bg0);
         if (! has || recording)
@@ -2158,7 +2163,7 @@ public:
                 g.setColour (k == 0 && recording ? colour::accent : colour::textSecondary);
                 g.setFont (font (type::small));
                 g.drawFittedText (k == 0 && recording ? tr ("Recording...") : tr (captions[k]),
-                                  column.withTrimmedTop (32).withHeight (18), juce::Justification::centred, 1, 0.8f);
+                                  column.withTrimmedTop (32).withHeight (18), juce::Justification::centred, 1, 1.0f);
             }
             return;
         }
@@ -3562,7 +3567,7 @@ void SimpleDock::paint (juce::Graphics& g)
         const auto area = strip.withLeft (effectsButton.getRight() + 16).withRight (rightEdge);
         g.setColour (colour::warning);
         g.setFont (font (type::small));
-        g.drawFittedText (tr ("Recording: wear headphones, so the microphone does not pick up the playback"), area, juce::Justification::centredRight, 1, 0.8f);
+        g.drawFittedText (tr ("Recording: wear headphones, so the microphone does not pick up the playback"), area, juce::Justification::centredRight, 1, 1.0f);
     }
     else if (insert > 0 && insert < (int) song.mixer.size() && ! song.mixer[(std::size_t) insert].chainPreset.empty())
     {
@@ -3665,7 +3670,7 @@ void SimpleDock::StripButton::paintButton (juce::Graphics& g, bool over, bool do
     content.removeFromLeft (gap);
     g.setColour (ink);
     g.setFont (f);
-    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText (text, content.toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     if (lone) // a section title: a short accent line under it
     {
         g.setColour (colour::accent);
