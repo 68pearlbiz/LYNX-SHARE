@@ -1,4 +1,6 @@
 #include "ui/AudioEditor.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
+#include "core/EditorGestures.h" // (issue #290, round 190sv: gesture::pinchZoomFactor)
 #include "engine/SafeWrite.h"
 
 #include "core/TransientNav.h" // round 190on (P8)
@@ -289,8 +291,8 @@ public:
             addAndMakeVisible (b);
         };
         setupIcon (menuButton, tr ("Menu: file, edit, tools, regions, view"));
-        setupIcon (undoButton, tr ("Undo") + " (Ctrl+Z)");
-        setupIcon (redoButton, tr ("Redo") + " (Ctrl+Y)");
+        setupIcon (undoButton, tr ("Undo") + " (" + ui::keytext::chordText ("Ctrl+Z") + ")"); // (issue #393: ⌘Z on a Mac)
+        setupIcon (redoButton, tr ("Redo") + " (" + ui::keytext::chordText ("Ctrl+Y") + ")");
         setupIcon (historyButton, tr ("Undo history"));
         setupIcon (recordButton, tr ("Record") + " (R)");
         setupIcon (recordMenuButton, tr ("What and when to record"));
@@ -2172,6 +2174,13 @@ public:
         }
     }
 
+    // issue #290 (round 190sv): a touchpad pinch zooms around the pointer (fingers apart: closer)
+    void mouseMagnify (const juce::MouseEvent& e, float scale) override
+    {
+        if (! doc.audio.empty())
+            zoomAround ((float) e.x, 1.0 / gesture::pinchZoomFactor (scale));
+    }
+
     // --- keys -----------------------------------------------------------------------------------------------
     bool keyPressed (const juce::KeyPress& k) override
     {
@@ -3253,7 +3262,7 @@ private:
             }
             g.setFont (valueFont);
             g.setColour (colour::textPrimary);
-            g.drawFittedText (value, r.withTrimmedTop (11), j, 1, 0.8f);
+            g.drawFittedText (value, r.withTrimmedTop (11), j, 1, 1.0f);
         };
         const auto has = ! doc.audio.empty();
         const auto bitsText = juce::String (fileBits > 0 ? fileBits : bits == ae::WavFormat::int16 ? 16 : bits == ae::WavFormat::int24 ? 24 : 32);
@@ -6428,7 +6437,9 @@ juce::PopupMenu AudioEditor::mainMenu()
         repaint();
     });
     juce::PopupMenu precision;
-    for (int size : { 512, 1024, 2048, 4096, 8192 })
+    // round 190ta (the 0.1.33 REA gap-hunt): FL's eight sizes, 64 to 8192 bands (rea190bk/areas/sampleeditor.tsv
+    // sampleeditor-0252..0259); a view setting, nothing saved
+    for (int size : { 128, 256, 512, 1024, 2048, 4096, 8192, 16384 })
         precision.addItem (tr ("{0} bands", { juce::String (size / 2) }), true, fftSize == size, [this, size] {
             fftSize = size;
             repaint();

@@ -48,11 +48,7 @@ juce::String stepsText (double steps)
 
 // --- the user's FL Studio data (score templates, chord presets), read only -----------------------
 
-const FlStudioInstall& flInstall()
-{
-    static const FlStudioInstall fl = findFlStudio();
-    return fl;
-}
+FlStudioInstall flInstall() { return findFlStudio(); } // (round 190rh: Settings can change it)
 
 juce::File flData (const juce::String& relative)
 {
@@ -1500,7 +1496,13 @@ private:
         if (patternStillThere())
         {
             restore();
-            engine.editSong ([this] (Song& s) { apply (s.patterns[(std::size_t) patternIndex]); });
+            // round 190td (item 72): FL's names for its tools' steps (capture F5: "piano roll quantize", "piano roll
+            // chopping", "piano roll randomize"); the others from what changed
+            const auto action = tool == NoteTool::quantize    ? undonames::Action::noteQuantizeFull
+                                : tool == NoteTool::chop      ? undonames::Action::noteChop
+                                : tool == NoteTool::randomise ? undonames::Action::noteRandomize
+                                                              : undonames::Action::none;
+            engine.editSong (action, [this] (Song& s) { apply (s.patterns[(std::size_t) patternIndex]); });
         }
 
         accepted = true;

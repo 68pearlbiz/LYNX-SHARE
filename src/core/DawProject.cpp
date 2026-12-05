@@ -1,5 +1,6 @@
 #include "core/DawProject.h"
 #include "core/TrackVersions.h"
+#include "core/MixerOps.h"
 
 #include <algorithm>
 #include <charconv>
@@ -358,7 +359,7 @@ std::optional<EffectSlot> effectFromStateText (const std::string& text)
         slot.params[k++] = f;
         at = sp + 1;
     }
-    if (v.count ("state") && ! unhex (v["state"], slot.state))
+    if (v.count ("state") && ! unhex (v["state"], slot.state.edit()))
         return std::nullopt;
     slot.samplePath = lineUnescape (v["sample"]);
     slot.presetName = lineUnescape (v["preset"]);
@@ -700,7 +701,7 @@ struct Imp
     double bpm = 120.0;
     std::string tempoParam, signatureParam;
     std::vector<Clip>* sink = nullptr; // where new clips go (the Playlist, or a clip slot's clip being read)
-    std::vector<Clip>& clipsOut() { return sink != nullptr ? *sink : song.playlist; }
+    std::vector<Clip>& clipsOut() { return sink != nullptr ? *sink : song.playlist.edit(); }
 
     Imp (const DawProjectImportOptions& o, const zip::Reader& z) : options (o), report (o.common.report), zipr (z) {}
 
@@ -2718,6 +2719,16 @@ DawProjectExportResult exportDawProject (const Song& input, const DawProjectExpo
         stripped = input;
         const auto n = trackversions::keepActiveOnly (*stripped);
         res.notes.push_back ("Track versions: " + std::to_string (n) + " version(s) that are not active left out (each track is written as the version it plays)");
+    }
+    // round 190to (item 96): FL's per-insert effects switch. DAWproject has no switch for a channel's whole device list
+    // (only each Device's "enabled"), so an insert whose effects are switched off is written with every device disabled:
+    // the project sounds as LYNX plays it, the devices' own switches are not kept
+    if (mixerops::anyEffectsSwitchedOff (stripped ? *stripped : input))
+    {
+        if (! stripped)
+            stripped = input;
+        const auto off = mixerops::foldEffectsSwitch (*stripped);
+        res.notes.push_back ("Effects switched off on " + std::to_string (off.size()) + " insert(s): written with every device disabled (DAWproject has no switch for a channel's whole device list)");
     }
     const auto& song = stripped ? *stripped : input;
     Exp x (song, opt, res);

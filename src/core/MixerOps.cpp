@@ -8,6 +8,7 @@
 #include "core/SoundFont.h"
 #include "core/TransporterFl.h"
 #include "core/VoltageController.h"
+#include <utility>
 
 #include <algorithm>
 #include <cmath>
@@ -481,6 +482,12 @@ int currentTrack (const Song& song) noexcept
     return -1;
 }
 
+int lastInsert (const Song& song) noexcept
+{
+    const auto current = currentTrack (song);
+    return std::max (0, (current > 0 ? current : (int) song.mixer.size()) - 1);
+}
+
 bool isCurrentTrack (const Song& song, int t) noexcept
 {
     return t > 0 && t < (int) song.mixer.size() && song.mixer[(std::size_t) t].current;
@@ -917,7 +924,14 @@ std::vector<int> linkChannels (Song& song, const std::vector<int>& channels, int
         result.push_back (target);
 
         if (startingHere && track > 0)
+        {
+            // FL (issue #357, live check 190te): each insert of the row takes its channel's name and colour
+            const auto& c = song.channels[(std::size_t) channel];
+            auto& insert = song.mixer[(std::size_t) target];
+            insert.name = c.name;
+            insert.colour = c.colour;
             ++next;
+        }
     }
 
     return result;
@@ -1318,7 +1332,7 @@ void applyRows (Song& song, int track, std::vector<int> rows)
     }
     for (int pos = 0; pos < n; ++pos)
         fx[(std::size_t) pos].row = rows[(std::size_t) at[(std::size_t) pos]];
-    tidyRows (fx);
+    tidyRows (fx.edit());
 }
 } // namespace
 
@@ -1442,7 +1456,7 @@ void removeEffectKeepRows (Song& song, int track, int index)
     auto& fx = song.mixer[(std::size_t) track].effects;
     for (int i = 0; i < (int) fx.size(); ++i)
         fx[(std::size_t) i].row = rows[(std::size_t) i];
-    tidyRows (fx);
+    tidyRows (fx.edit());
 }
 
 int removeEffectsOfKind (Song& song, EffectKind kind)
@@ -1474,7 +1488,7 @@ bool moveEffectSlot (Song& song, int track, int from, int to)
     auto& fx = song.mixer[(std::size_t) track].effects;
     for (int i = 0; i < count; ++i) // (the rows stay where they were)
         fx[(std::size_t) i].row = rows[(std::size_t) i];
-    tidyRows (fx);
+    tidyRows (fx.edit());
 
     return true;
 }
@@ -1494,6 +1508,43 @@ bool anyEffectEnabled (const Song& song, int track) noexcept
     const auto& fx = song.mixer[(std::size_t) track].effects;
     return std::any_of (fx.begin(), fx.end(), [] (const EffectSlot& s) { return s.enabled; });
 }
+bool effectsOn (const Song& song, int track) noexcept
+{
+    return track < 0 || track >= (int) song.mixer.size() || song.mixer[(std::size_t) track].effectsOn;
+}
+
+void setEffectsOn (Song& song, int track, bool on)
+{
+    if (track >= 0 && track < (int) song.mixer.size())
+        song.mixer[(std::size_t) track].effectsOn = on;
+}
+
+bool effectsPlaying (const Song& song, int track) noexcept
+{
+    return effectsOn (song, track) && anyEffectEnabled (song, track);
+}
+
+std::vector<int> foldEffectsSwitch (Song& song)
+{
+    std::vector<int> changed;
+    for (std::size_t t = 0; t < song.mixer.size(); ++t)
+        if (! std::as_const (song).mixer[t].effectsOn) // (a const read: no copy of the shared mixer for the others)
+        {
+            auto& track = song.mixer[t];
+            if (! track.effects.empty())
+                for (auto& fx : track.effects.edit())
+                    fx.enabled = false;
+            track.effectsOn = true;
+            changed.push_back ((int) t);
+        }
+    return changed;
+}
+
+bool anyEffectsSwitchedOff (const Song& song) noexcept
+{
+    return std::any_of (song.mixer.begin(), song.mixer.end(), [] (const MixerTrack& t) { return ! t.effectsOn; });
+}
+
 void resetToDefault (Song& song, const std::vector<int>& tracks)
 {
     for (auto t : tracks)

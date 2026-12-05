@@ -69,8 +69,11 @@ jobs:
       - name: ccache statistics
         if: always()
         run: ccache --show-stats || true
+      # (rollup 0.1.33, 2 Dec) the macOS job also saves on wip/* branches: main's macOS cache had been evicted, so Core (macos-15)
+      # started from nothing (0 of 512 hits, 1 h 40 of compiling); a rollup's next run starts from the previous one. Only macOS:
+      # the Linux jobs are fast enough, and their caches would crowd out main's in the repository's 10 GB.
       - uses: actions/cache/save@v4
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && (github.ref == 'refs/heads/main' || (runner.os == 'macOS' && startsWith(github.ref, 'refs/heads/wip/')))
         with:
           path: .ccache
           key: ccache-core-${{ matrix.os }}-${{ matrix.compiler }}-${{ github.sha }}
@@ -143,7 +146,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure -R '^lynx_remote_project_tests$'
 
       - uses: actions/cache/save@v4
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && (github.ref == 'refs/heads/main' || (runner.os == 'macOS' && startsWith(github.ref, 'refs/heads/wip/')))
         with:
           path: .ccache
           key: ccache-app-${{ matrix.os }}-${{ github.sha }}
@@ -231,6 +234,21 @@ jobs:
           LYNX_PROFILE_DIR="$PWD/crash-profile" xvfb-run -a build/LYNX_artefacts/Release/LYNX --scantest "$PWD/crash-plugin" "$PWD/crash.txt" || true
           cat crash.txt
           grep -q 'blacklisted: .*crash.clap' crash.txt
+
+      # Issue #359 (round 190th): what a hosted plugin's child processes get from LYNX. Xfer Shrub's JUCE web view hung
+      # LYNX as its editor closed (JUCE's killChild loop spun once its helper died of SIGTERM). The test plugin starts
+      # children as its editor closes: their signals and descriptors, SIGTERM and end of input, a forked copy, JUCE's loop.
+      # (descriptors 3+ of the runner closed first: the probe lists every one a child inherits)
+      - name: Plugin child processes (CLAP)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p child-plugin
+          cc -shared -fPIC -O2 -Ithird_party/clap/include tools/testplugin/lynx_test_child.c -o "child-plugin/LYNX Test Child.clap"
+          LYNX_TEST_CHILD_REPORT="$PWD/child.txt" LYNX_PROFILE_DIR="$PWD/child-profile" xvfb-run -a perl -e 'use POSIX (); POSIX::close($_) for 3..1023; alarm 120; exec @ARGV' \
+            build/LYNX_artefacts/Release/LYNX --editortest "$PWD/child-plugin/LYNX Test Child.clap" "$PWD/child-editor.txt" || true
+          cat child-editor.txt child.txt || true
+          grep -q '^result=OK' child-editor.txt && grep -q '^done=1' child.txt && ! grep -q '=FAIL' child.txt
 
       # Issue #155: a VST3 that ignores bus activation (as every nih-plug plugin does) reads its sidechain bus while LYNX
       # keeps that bus off; JUCE passed null sample pointers there (nih-plug: memcpy from null, LYNX crashed). The test

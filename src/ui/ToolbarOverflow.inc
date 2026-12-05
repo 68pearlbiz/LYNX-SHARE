@@ -194,6 +194,8 @@ void MainComponent::placeOverflowButton (juce::Rectangle<int> area)
                                                                               : tr (toolbarlayout::itemName (item)); // a single switch
         names.addIfNotAlreadyThere (text);
     }
+    if (secondaryInOverflow) // (round 190so)
+        names.add (tr ("Second time readout (LYNX)"));
     const auto text = tr ("More toolbar items: what this window size has no room for") + " (" + names.joinIntoString (", ") + ")";
     if (overflowButton.getTooltip() != text)
     {
@@ -251,6 +253,8 @@ juce::Component* MainComponent::toolbarItemComponent (Item item)
         case Item::multilink: return &multilinkButton;
         case Item::key: return &keyPanel;
         case Item::link: return &linkToggle;
+        case Item::pinned: return &pinnedBar;       // (round 190ss)
+        case Item::worktime: return &workTimePanel; // (round 190ss)
         case Item::count_: break;
     }
     return nullptr;
@@ -364,6 +368,10 @@ void MainComponent::addOverflowItem (juce::PopupMenu& menu, Item item)
         case Item::output: addIconItem (menu, Icon::equalizer, name + " (" + juce::String ("Mixer") + ")", true, false, [this] { runAction ("panel.mixer"); }); return;
         case Item::chord: addIconItem (menu, Icon::chord, name, true, false, [this] { showChordPanelMenu(); }); return;
         case Item::key: addIconItem (menu, Icon::scaleSnap, name, true, false, [this] { showKeyMenu(); }); return;
+        case Item::pinned: addIconSubMenu (menu, Icon::pin, name, pinnedActionsMenu()); return; // round 190ss (#352)
+        case Item::worktime: // round 190ss (#306)
+            addIconItem (menu, Icon::clock, name + ": " + toolbar::WorkTimePanel::format (engine.workSecondsNow()), true, false, [this] { showWorkTimeMenu(); });
+            return;
         case Item::play:
         case Item::stop:
         case Item::record:
@@ -397,6 +405,13 @@ juce::PopupMenu MainComponent::makeToolbarOverflowMenu()
         }
         addOverflowItem (menu, item);
     }
+    // round 190so (#343): the second time readout when the toolbar has no room for it (a live readout, as the time display's)
+    if (secondaryInOverflow)
+    {
+        menu.addSectionHeader (tr (toolbarlayout::groupName (toolbarlayout::Group::transport)));
+        addWidget (menu, Icon::song, tr ("Second time readout (LYNX)"), std::make_unique<toolbar::SecondaryTime> (timeDisplay), 132, 26,
+                   [] (juce::Component& c) { static_cast<toolbar::SecondaryTime&> (c).update(); });
+    }
     menu.addSeparator();
     menu.addItem (tr ("Customize toolbar..."), [this] { showCustomizeToolbar(); });
     return menu;
@@ -427,8 +442,10 @@ void MainComponent::layoutOneRowToolbar (juce::Rectangle<int> bar, int menuWidth
     // window buttons and the CPU panel)
     const auto modeHeight = (h - 2) / 2;
     const auto modeWidth = juce::jmax (patternModeButton.getIdealWidth (modeHeight), songModeButton.getIdealWidth (modeHeight), 34);
-    const int tempoWidth = 84 + grow, tapWidth = juce::roundToInt (h * 0.8f), timeWidth = 136 + grow; // (FL's time panel: 136)
-    const int patternBoxWidth = 112, gridWidth = 128, step = h + 2;
+    const int tempoWidth = 84 + grow, tapWidth = juce::roundToInt (h * 0.8f);
+    int timeWidth = 136 + grow; // (FL's time panel: 136)
+    int patternBoxWidth = 112;
+    const int gridWidth = 128, step = h + 2;
     std::array<int, toolbarlayout::groupCount> widths {};
     widths[(std::size_t) Group::transport] = modeWidth + 6 + 3 * step + 4 + tempoWidth + 2 + tapWidth + 12 + timeWidth;
     widths[(std::size_t) Group::master] = 2 * 92 + 4;
@@ -442,11 +459,30 @@ void MainComponent::layoutOneRowToolbar (juce::Rectangle<int> bar, int menuWidth
     widths[(std::size_t) Group::multilink] = h;
     widths[(std::size_t) Group::key] = 112;
     widths[(std::size_t) Group::link] = toolbar::LinkToggle::idealWidth (h);
+    // round 190ss: the Pinned actions panel (one row of chips, no caption) and the Working time panel
+    pinnedBar.caption = false;
+    pinnedBar.setRows (1);
+    widths[(std::size_t) Group::pinned] = juce::jlimit (90, 420, pinnedBar.idealWidth (h));
+    widths[(std::size_t) Group::worktime] = 86 + grow;
+    // round 190ss (nynsai): the widths set by hand in the edit mode (FL's single line keeps its hand widths too: its .tpr
+    // presets store them); the time display and the pattern box take the transport's and the snap panel's
+    for (int i = 0; i < toolbarlayout::groupCount; ++i)
+        if (const auto g = (Group) i; toolbarLayout.widthOf (g) > 0)
+        {
+            if (g == Group::transport || g == Group::snap)
+            {
+                const auto more = juce::jmax (0, toolbarLayout.widthOf (g) - widths[(std::size_t) i]);
+                (g == Group::transport ? timeWidth : patternBoxWidth) += more;
+                widths[(std::size_t) i] += more;
+            }
+            else
+                widths[(std::size_t) i] = handWidth (g, widths[(std::size_t) i], 60);
+        }
 
     // the menus and the hint bar first (FL: menu 300, hint panel 248); the hint keeps 200 px when it can
     const auto menuColumn = menuWidth + 8;
     int minHint = 200;
-    const int fullHint = 248;
+    const int fullHint = toolbarLayout.hintWidth > 0 ? juce::jlimit (120, 1000, toolbarLayout.hintWidth) : 248;
     const int gap = 12;
     const auto ow = toolbarlayout::overflowWidth (h) + 6;
     auto room = toolbar.getWidth();
@@ -540,10 +576,11 @@ void MainComponent::layoutOneRowToolbar (juce::Rectangle<int> bar, int menuWidth
         const auto menu = rowAt (toolbar.getX(), juce::jmin (menuColumn, toolbar.getWidth()), h);
         put (menuBar, menu);
         titleArea = {};
+        laidOutHint = hintWidth; // (round 190ss: the edit mode's grip starts from it)
         auto hintRow = rowAt (menu.getRight() + 6, juce::jmax (0, hintWidth), h).reduced (0, 1);
         placePaletteButton (hintRow, true);
         placeHintBar (hintRow);
-        fixedToolbarArea = juce::Rectangle<int> (toolbar.getX() - 4, 0, menuColumn + 6 + hintWidth + 8, toolbarHeight);
+        fixedToolbarArea = juce::Rectangle<int> (toolbar.getX() - 4, 0, menuColumn + 6 + hintWidth + 8, toolbarHeight - pinRowHeight);
         toolbar.removeFromLeft (menuColumn + 6 + hintWidth);
     }
     // round 190oo (WG-11): the menu bar places its titles in its own resized(); a new look at the same bounds needs one
@@ -575,7 +612,7 @@ void MainComponent::layoutOneRowToolbar (juce::Rectangle<int> bar, int menuWidth
         dividers.push_back (toolbar.getX());
         toolbar.removeFromLeft (gap - gap / 2 + extra - extra / 2);
         auto panel = toolbar.removeFromLeft (widths[(std::size_t) group]);
-        panelBounds[(std::size_t) group] = juce::Rectangle<int> (panel.getX() - 5, 0, panel.getWidth() + 10, toolbarHeight);
+        panelBounds[(std::size_t) group] = juce::Rectangle<int> (panel.getX() - 5, 0, panel.getWidth() + 10, toolbarHeight - pinRowHeight);
         auto x = panel.getX();
         const auto button = [&] (juce::Component& c) {
             put (c, juce::Rectangle<int> (x, rowY, h, h));
@@ -649,10 +686,13 @@ void MainComponent::layoutOneRowToolbar (juce::Rectangle<int> bar, int menuWidth
             case Group::multilink: button (multilinkButton); break;
             case Group::key: put (keyPanel, rowAt (x, panel.getWidth(), h + 6)); break;
             case Group::link: put (linkToggle, rowAt (x, panel.getWidth(), h - 2)); break;
+            case Group::pinned: put (pinnedBar, rowAt (x, panel.getWidth(), h)); break;             // (round 190ss)
+            case Group::worktime: put (workTimePanel, rowAt (x, panel.getWidth(), h + 6)); break;   // (round 190ss)
             case Group::count_: break;
         }
     }
     placeOverflowButton (overflowArea.isEmpty() ? overflowArea : overflowArea.withY (rowY).withHeight (h));
+    placePinnedRow(); // (round 190ss)
 }
 
 // --- the Simple and Clip-launch bars: their "⋯" menus list every part the window had no room for --------------------------
@@ -685,7 +725,7 @@ juce::String liveItemText (toolbarlayout::livebar::Item i)
         case I::draw: return tr ("Draw Mode");
         case I::computerKeys: return tr ("Typing keyboard to piano");
         case I::keyMap: return tr ("Key Map Mode: map computer keys to clips, scenes, buttons and controls (Ctrl+K)");
-        case I::midiMap: return tr ("MIDI Map Mode: map MIDI controls to clips, scenes, buttons and controls (Ctrl+M)");
+        case I::midiMap: return oskeysui::withoutMacMidiMapKey (tr ("MIDI Map Mode: map MIDI controls to clips, scenes, buttons and controls (Ctrl+M)"));
         case I::cpu: return tr ("CPU, memory and polyphony");
         case I::tempo:
         case I::position:
@@ -911,7 +951,7 @@ juce::String MainComponent::checkToolbarItemsForSnapshot()
             int needed = 0;
             for (const auto& name : getMenuBarNames())
                 needed += getLookAndFeel().getMenuBarItemWidth (menuBar, 0, name);
-            if (menuBar.getWidth() < needed)
+            if (menuBar.getWidth() < needed && ! menuRowHidden) // (round 190sw: not while the menus are in macOS's bar)
                 problems.add ("menu bar cut: " + juce::String (menuBar.getWidth()) + " of " + juce::String (needed) + " px");
         }
         // the menus and the hint bar are not covered either

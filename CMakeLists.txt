@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # macOS: Big Sur or newer (universal builds pass -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"); set before project()
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(LYNX VERSION 0.1.32 LANGUAGES C CXX)
+project(LYNX VERSION 0.1.33 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -86,6 +86,7 @@ add_library(lynx_core STATIC
     src/core/RollingAudioLog.cpp
     src/core/ChordReadout.cpp
     src/core/LoadTrace.cpp
+    src/core/CacheCheck.cpp # round 190tg: the disk caches' integrity check (xxHash, third_party/xxhash)
     src/core/ModuleWarmup.cpp
     src/core/FlpImport.cpp
     src/core/FlpExport.cpp
@@ -122,6 +123,7 @@ add_library(lynx_core STATIC
     src/core/WorkerPool.cpp
     src/core/OverloadGuard.cpp
     src/core/TimeStretch.cpp
+    src/core/StretchDefer.cpp
     src/core/WarpEngines.cpp
     src/core/Arpeggiator.cpp
     src/core/SynthPresets.cpp
@@ -310,6 +312,25 @@ add_library(lynx_core STATIC
     src/core/HelixBank.cpp
     src/core/LynxModelBank.cpp
     src/core/ModelParams.cpp
+    src/core/FlInstall.cpp
+    src/core/NativeData.cpp
+    src/core/NativeDataSets.cpp
+    src/core/TransistorBassBank.cpp
+    src/core/MiniSynthBank.cpp
+    src/core/SawerBank.cpp
+    src/core/BassDrumBank.cpp
+    src/core/NativeWavesGms.cpp
+    src/core/GmsBank.cpp
+    src/core/SytrusBank.cpp
+    src/core/OgunBank.cpp
+    src/core/MorphineBank.cpp
+    src/core/NativeSlots.cpp
+    src/core/NativeCabinets.cpp
+    src/core/NativeKeys.cpp
+    src/core/FlKeysBank.cpp
+    src/core/KeplerBank.cpp
+    src/core/SlayerBank.cpp
+    src/core/HarmorBank.cpp
     src/core/ToxicBank.cpp
     src/core/BeepMapBank.cpp
     src/core/GranulizerBank.cpp
@@ -338,15 +359,19 @@ add_library(lynx_core STATIC
     src/core/GigFile.cpp
     src/core/Ncw.cpp
     src/core/KontaktFile.cpp
+    src/core/SoundFontProgram.cpp
     src/core/WavPack.cpp)
 target_include_directories(lynx_core PUBLIC src third_party/sse2neon)
 
 # workflow shell (key map, workspace layout, rack operations)
 target_sources(lynx_core PRIVATE
     src/core/KeyMap.cpp
+    src/core/OsKeys.cpp
+    src/core/KeyText.cpp
     src/core/PresetCycle.cpp
     src/core/DrumControls.cpp
     src/core/DrumBanks.cpp
+    src/core/LynxDrums.cpp
     src/core/BankStates.cpp
     src/core/Sfz.cpp
     src/core/Workspace.cpp
@@ -506,6 +531,12 @@ target_compile_options(vorbis_decoder PRIVATE $<$<NOT:$<C_COMPILER_ID:MSVC>>:-ff
     $<IF:$<C_COMPILER_ID:MSVC>,/FI${CMAKE_CURRENT_SOURCE_DIR}/third_party/vorbis/include/lynx_vorbis_prefix.h,-include${CMAKE_CURRENT_SOURCE_DIR}/third_party/vorbis/include/lynx_vorbis_prefix.h>)
 target_link_libraries(lynx_core PUBLIC vorbis_decoder)
 
+# Developer-only executables. Both default ON (CI and the release builds use them); a package build from source can
+# switch them off to skip their links: -DLYNX_BUILD_TESTS=OFF -DLYNX_BUILD_TOOLS=OFF (issue #368). The app is unaffected.
+option(LYNX_BUILD_TESTS "Build the test executables (lynx_tests, lynx_remote_*_tests, lynx_crossclipboard_tests) and register them with ctest" ON)
+option(LYNX_BUILD_TOOLS "Build the developer tools (flpdump, renderwav, modrender, perfbench, nativebench, recbench, physmodrender)" ON)
+
+if(LYNX_BUILD_TESTS)
 add_executable(lynx_tests tests/tests.cpp)
 target_link_libraries(lynx_tests PRIVATE lynx_core)
 add_executable(lynx_remote_playlist_tests tests/RemotePlaylistEditsTests.cpp)
@@ -514,7 +545,9 @@ add_executable(lynx_remote_instrument_tests tests/RemoteInstrumentEditsTests.cpp
 target_link_libraries(lynx_remote_instrument_tests PRIVATE lynx_core)
 add_executable(lynx_remote_pattern_tests tests/RemotePatternEditsTests.cpp)
 target_link_libraries(lynx_remote_pattern_tests PRIVATE lynx_core)
+endif()
 
+if(LYNX_BUILD_TOOLS)
 add_executable(flpdump tools/flpdump.cpp)
 target_link_libraries(flpdump PRIVATE lynx_core)
 
@@ -541,12 +574,15 @@ target_link_libraries(recbench PRIVATE lynx_core)
 # LYNX Model (round 190ni): renders notes for the timbre score / calibration and measures the cost per voice
 add_executable(physmodrender tools/physmodrender.cpp)
 target_link_libraries(physmodrender PRIVATE lynx_core)
+endif()
 
+if(LYNX_BUILD_TESTS)
 enable_testing()
 add_test(NAME lynx_tests COMMAND lynx_tests)
 add_test(NAME lynx_remote_playlist_tests COMMAND lynx_remote_playlist_tests)
 add_test(NAME lynx_remote_instrument_tests COMMAND lynx_remote_instrument_tests)
 add_test(NAME lynx_remote_pattern_tests COMMAND lynx_remote_pattern_tests)
+endif()
 
 # ---------------------------------------------------------------------------
 # App (JUCE)
@@ -621,6 +657,10 @@ if(LYNX_BUILD_APP)
         src/engine/DeviceChangeTest.cpp
         src/engine/ShortExportTest.cpp
         src/engine/ExportParityTest.cpp
+        src/engine/InsertRecord190ubTest.cpp
+        src/engine/SamplerPitch190udTest.cpp
+        src/engine/TempoStretch190unTest.cpp
+        src/engine/Export397Test.cpp
         src/engine/DeviceGuard.cpp
         src/engine/RecoveryTest.cpp
         src/engine/SampleZeroTest.cpp
@@ -671,7 +711,11 @@ if(LYNX_BUILD_APP)
         src/ui/PlaylistComponent.cpp
         src/ui/AraMenu.cpp
         src/ui/PatternBlocksView.cpp
+        src/ui/MixerRowsView.cpp
+        src/ui/RoutingCablesView.cpp
+        src/ui/MacMenuBar.cpp
         src/ui/MixerComponent.cpp
+        src/ui/SlotCopyDrag.cpp
         src/ui/QuickPick.cpp
         src/ui/PluginWindow.cpp
         src/ui/PluginPresetMenu.cpp
@@ -749,6 +793,7 @@ if(LYNX_BUILD_APP)
         src/ui/MotionOverlay.cpp
         src/ui/ExternalDrag.cpp
         src/ui/ExternalDragX11.cpp
+        src/platform/OsClipboardFiles.cpp # issue #366 (round 190tp): files copied in the file manager, for Ctrl+V
         src/ui/ValueControl.cpp
         src/ui/Dialogs.cpp
         src/ui/SetupWizard.cpp
@@ -760,7 +805,9 @@ if(LYNX_BUILD_APP)
     # main window chrome: hint bar and toolbar widgets
     list(APPEND LYNX_APP_SOURCES
         src/ui/HintBar.cpp
-        src/ui/Toolbar.cpp)
+        src/ui/Toolbar.cpp
+        src/ui/MenuCustomUi.cpp    # round 190tr (#300): Customize › Menus
+        src/ui/MenuEditorPage.cpp)
 
     # spectral waveforms: background analysis cache and drawing
     list(APPEND LYNX_APP_SOURCES
@@ -797,6 +844,7 @@ if(LYNX_BUILD_APP)
         src/ui/HistoryPanel.cpp
         src/ui/VersionsPanel.cpp
         src/ui/LyricsPanel.cpp
+        src/ui/NotesPanel.cpp
         src/ui/ReferenceMatchPanel.cpp
         src/ui/StartFromPanel.cpp
         src/ui/FirstSongTour.cpp
@@ -811,8 +859,10 @@ if(LYNX_BUILD_APP)
         src/ui/KeyFocus.cpp
         src/ui/PluginManager.cpp
         src/ui/ShortcutManager.cpp
+        src/ui/OsKeysUi.cpp
         src/ui/ActionSearch.cpp
         src/ui/NewProjectDialog.cpp
+        src/ui/SaveProjectDialog.cpp
         src/ui/ClipProperties.cpp
         src/ui/PluginMonitorWindow.cpp
         src/ui/ClipGridComponent.cpp
@@ -838,6 +888,12 @@ if(LYNX_BUILD_APP)
         src/ui/AudioToMidi.cpp
         src/ui/PolyEditor.cpp)
     target_sources(LYNX PRIVATE src/Main.cpp ${LYNX_APP_SOURCES})
+    # issue #359 (round 190th): LYNX's own waitpid, exported for the plugins it hosts (src/platform/ChildHygiene.h). In the
+    # executable only, never in LYNX's plugin build (it must not reach another host's process)
+    target_sources(LYNX PRIVATE src/platform/ChildHygiene.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(LYNX PRIVATE "LINKER:--export-dynamic-symbol=waitpid")
+    endif()
     # Ableton Link 4.1.1 (GPL-2.0-or-later, used under the GPLv3; third_party/link, round 190gl) with its bundled Asio
     # (Boost licence): header-only, used by src/engine/AbletonLink.cpp alone (it sets Link's and Asio's macros itself)
     set_source_files_properties(src/engine/AbletonLink.cpp PROPERTIES COMPILE_OPTIONS
@@ -877,6 +933,16 @@ if(LYNX_BUILD_APP)
         target_sources(LYNX PRIVATE src/ui/VideoMediaMac.mm)
         set_source_files_properties(src/ui/VideoMediaMac.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
         # the moving marks as Core Animation layers (round 190jx, ui/MotionOverlayMac.h; off by default: LYNX_OVERLAY_MAC=1)
+        # Finder's copied files for Ctrl+V (issue #366, round 190tp, platform/OsClipboardFiles.h)
+        target_sources(LYNX PRIVATE src/platform/OsClipboardFilesMac.mm)
+        set_source_files_properties(src/platform/OsClipboardFilesMac.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+        # the system's reserved keys reach it (issue #378, round 190uk, ui/OsKeysUi.h): the key monitor
+        target_sources(LYNX PRIVATE src/platform/OsKeysMac.mm)
+        set_source_files_properties(src/platform/OsKeysMac.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+        # LYNX's helper processes (plugin sandbox, scan, indexer, thumbnails) stay out of the Dock and ⌘Tab (issue #385,
+        # round 190ur, platform/HelperDock.h)
+        target_sources(LYNX PRIVATE src/platform/HelperDockMac.mm)
+        set_source_files_properties(src/platform/HelperDockMac.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
         target_sources(LYNX PRIVATE src/ui/MotionOverlayMac.mm)
         set_source_files_properties(src/ui/MotionOverlayMac.mm PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
         target_link_libraries(LYNX PRIVATE "-framework QuartzCore")
@@ -897,6 +963,8 @@ if(LYNX_BUILD_APP)
         # the X server draws the moving marks (round 190jx, ui/MotionOverlayX11.h; libX11 / libXrender loaded at run time
         # as JUCE loads them: only their headers are needed)
         target_sources(LYNX PRIVATE src/ui/MotionOverlayX11.cpp)
+        # round 190sk (issues #332 / #333): an XDND drag source on its own connection, for the self-test of file drops
+        target_sources(LYNX PRIVATE src/ui/XdndTestSourceX11.cpp)
     endif()
 
     # the UI font on Linux and the BSDs (src/ui/Theme.cpp); Windows and macOS use their own and don't carry the files
@@ -924,33 +992,35 @@ if(LYNX_BUILD_APP)
     if(LYNX_LTO)
         target_link_libraries(LYNX PUBLIC juce::juce_recommended_lto_flags)
     endif()
-    add_executable(lynx_remote_project_tests
-        tests/RemoteProjectControlTests.cpp
-        src/engine/RemoteProjectDocument.cpp
-        src/engine/ProjectFile.cpp
-        tests/TrEnglish.cpp) # (ProjectFile.cpp's tr(), rollup 0.1.32 step 5)
-    target_include_directories(lynx_remote_project_tests PRIVATE src)
-    target_compile_definitions(lynx_remote_project_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
-        JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
-    target_link_libraries(lynx_remote_project_tests PRIVATE lynx_core juce::juce_core)
-    if(WIN32)
-        target_link_libraries(lynx_remote_project_tests PRIVATE bcrypt advapi32)
+    if(LYNX_BUILD_TESTS)
+        add_executable(lynx_remote_project_tests
+            tests/RemoteProjectControlTests.cpp
+            src/engine/RemoteProjectDocument.cpp
+            src/engine/ProjectFile.cpp
+            tests/TrEnglish.cpp) # (ProjectFile.cpp's tr(), rollup 0.1.32 step 5)
+        target_include_directories(lynx_remote_project_tests PRIVATE src)
+        target_compile_definitions(lynx_remote_project_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
+            JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
+        target_link_libraries(lynx_remote_project_tests PRIVATE lynx_core juce::juce_core)
+        if(WIN32)
+            target_link_libraries(lynx_remote_project_tests PRIVATE bcrypt advapi32)
+        endif()
+        add_test(NAME lynx_remote_project_tests COMMAND lynx_remote_project_tests)
+        # round 190nz (issue #232 stage 2): the cross-window clipboard's documents and side file
+        add_executable(lynx_crossclipboard_tests
+            tests/CrossClipboardTests.cpp
+            src/engine/CrossClipboard.cpp
+            src/engine/ProjectFile.cpp
+            tests/TrEnglish.cpp) # (ProjectFile.cpp's tr(), rollup 0.1.32 step 5)
+        target_include_directories(lynx_crossclipboard_tests PRIVATE src)
+        target_compile_definitions(lynx_crossclipboard_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
+            JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
+        target_link_libraries(lynx_crossclipboard_tests PRIVATE lynx_core juce::juce_core)
+        if(WIN32)
+            target_link_libraries(lynx_crossclipboard_tests PRIVATE bcrypt advapi32)
+        endif()
+        add_test(NAME lynx_crossclipboard_tests COMMAND lynx_crossclipboard_tests)
     endif()
-    add_test(NAME lynx_remote_project_tests COMMAND lynx_remote_project_tests)
-    # round 190nz (issue #232 stage 2): the cross-window clipboard's documents and side file
-    add_executable(lynx_crossclipboard_tests
-        tests/CrossClipboardTests.cpp
-        src/engine/CrossClipboard.cpp
-        src/engine/ProjectFile.cpp
-        tests/TrEnglish.cpp) # (ProjectFile.cpp's tr(), rollup 0.1.32 step 5)
-    target_include_directories(lynx_crossclipboard_tests PRIVATE src)
-    target_compile_definitions(lynx_crossclipboard_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
-        JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
-    target_link_libraries(lynx_crossclipboard_tests PRIVATE lynx_core juce::juce_core)
-    if(WIN32)
-        target_link_libraries(lynx_crossclipboard_tests PRIVATE bcrypt advapi32)
-    endif()
-    add_test(NAME lynx_crossclipboard_tests COMMAND lynx_crossclipboard_tests)
 endif()
 
 # LYNX's own effects and instruments as VST3 / CLAP plugins for other hosts (round 180b, docs/PLUGIN_EXPORT.md). Off by

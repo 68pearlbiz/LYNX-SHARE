@@ -1,4 +1,6 @@
 #include "ui/SlicexEditor.h"
+#include "ui/FlMods.h" // (issue #393: FL's Ctrl role, ⌘ on a Mac, as the texts say)
+#include "core/EditorGestures.h" // (issue #290, round 190sv: gesture::pinchZoomFactor)
 #include "engine/SafeWrite.h"
 
 #include <optional>
@@ -599,7 +601,7 @@ public:
         auto t = fromX (e.position.x);
         // Snap (round 190hz, EnvVisualMouseMove 0x853c40): the point's time to the time grid's step and its level to
         // 1/16, while Snap is on (Alt inverts it); never with Shift + Ctrl held
-        if (slicex::snapActive (snap, e.mods.isAltDown()) && ! (e.mods.isShiftDown() && e.mods.isCtrlDown()))
+        if (slicex::snapActive (snap, e.mods.isAltDown()) && ! (e.mods.isShiftDown() && flmods::ctrl (e.mods)))
         {
             t = slicex::snapToGrid (t, timeGrid().step);
             y = std::clamp (slicex::snapToGrid (y, slicex::levelGridStep), 0.0, 1.0);
@@ -629,8 +631,16 @@ public:
     {
         if (! timeAxis() || w.deltaY == 0.0f)
             return;
-        zoomAbout (slicex::wheelZoomFactor (w.deltaY > 0.0f ? 1.0 : -1.0, e.mods.isCtrlDown()),
+        zoomAbout (slicex::wheelZoomFactor (w.deltaY > 0.0f ? 1.0 : -1.0, flmods::ctrl (e.mods)),
                    std::clamp ((double) (e.position.x - area().getX()) / (double) area().getWidth(), 0.0, 1.0));
+    }
+
+    // issue #290 (round 190sv): a touchpad pinch zooms the time axis about the pointer (fingers apart: closer)
+    void mouseMagnify (const juce::MouseEvent& e, float scale) override
+    {
+        if (timeAxis())
+            zoomAbout (1.0 / gesture::pinchZoomFactor (scale),
+                       std::clamp ((double) (e.position.x - area().getX()) / (double) area().getWidth(), 0.0, 1.0));
     }
 
     // FL's zoom about a point (0x6707d0): `anchor` 0…1 of the shown range stays where it is
@@ -1405,12 +1415,25 @@ public:
 
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
-        if (frames() <= 0.0 || w.deltaY == 0.0f)
+        if (frames() <= 0.0)
             return;
+        if (w.deltaY == 0.0f) // issue #290 (round 190sv): a sideways swipe (a horizontal wheel) scrolls, as Shift+wheel does
+        {
+            if (w.deltaX != 0.0f)
+                scrollBy (w.deltaX > 0.0f ? -0.125 : 0.125);
+            return;
+        }
         if (e.mods.isShiftDown())
             scrollBy (w.deltaY > 0.0f ? -0.125 : 0.125);
         else
             zoomBy (w.deltaY > 0.0f ? 0.8 : 1.25, barArea().contains (e.position) ? -1.0 : frameAt (e.position.x));
+    }
+
+    // issue #290 (round 190sv): a touchpad pinch zooms as the wheel does (fingers apart: closer)
+    void mouseMagnify (const juce::MouseEvent& e, float scale) override
+    {
+        if (frames() > 0.0)
+            zoomBy (1.0 / gesture::pinchZoomFactor (scale), barArea().contains (e.position) ? -1.0 : frameAt (e.position.x));
     }
 
     // the frames shown, as [from, to)
@@ -1719,6 +1742,37 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------
+// A master's slider (round 190ti): a right-click opens FL's parameter menu (Create automation clip, Link to controller...)
+// instead of moving it, as FL's MainPitchSlider does
+class MasterSlider final : public juce::Slider
+{
+public:
+    std::function<void()> onMenu;
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        menuClick = e.mods.isPopupMenu() && onMenu != nullptr;
+        if (menuClick)
+            onMenu();
+        else
+            juce::Slider::mouseDown (e);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! menuClick)
+            juce::Slider::mouseDrag (e);
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! menuClick)
+            juce::Slider::mouseUp (e);
+        menuClick = false;
+    }
+
+private:
+    bool menuClick = false;
+};
+
 class SlicexEditor final : public juce::Component,
                            public juce::FileDragAndDropTarget,
                            private juce::ChangeListener,
@@ -1757,6 +1811,29 @@ public:
                [] (State& s, int v) { s.masters[slicex::mModX] = v; });
         wheel (modY, tr ("Modulation Y"), 0, 512, 256, [] (const State& s) { return s.masters[slicex::mModY]; },
                [] (State& s, int v) { s.masters[slicex::mModY] = v; });
+        // round 190ti (Discord 11-30, pitch automation on a sliced break): the masters are FL's parameters 2…7
+        // (slicex::automationParams); a right-click is FL's parameter menu (live check 11-30: Reset, Edit events, Init song
+        // with this position, Create automation clip, Link to controller..., Copy value, Type in value..., Set...), a move is
+        // a tweak (Last tweaked), and while automation plays them the sliders follow it
+        if (channel >= 0)
+            for (auto [slider, master] : { std::pair { &masterVol, (int) slicex::mVolume }, { &masterRand, (int) slicex::mRandom },
+                                           { &masterLfo, (int) slicex::mLfo }, { &masterPitch, (int) slicex::mPitch },
+                                           { &modX, (int) slicex::mModX }, { &modY, (int) slicex::mModY } })
+            {
+                const AutomationTarget target { AutomationTargetKind::channelParam, channel, 0, master };
+                ui::setOwnMenu (*slider);
+                slider->onMenu = [this, slider = slider, target] { ui::showSliderMenu (*slider, &engine, target); };
+                slider->onDragStart = [this, started = slider->onDragStart, target] {
+                    if (started)
+                        started();
+                    engine.noteTweaked (target, true);
+                };
+                slider->onDragEnd = [this, target] { engine.tweakReleased (target); };
+                automatedMasters.push_back ({ slider, master });
+            }
+        follow.tick = [this] { followAutomation(); };
+        if (! automatedMasters.empty())
+            follow.startTimerHz (20);
         header (modulationLabel, "MODULATION");
         caption (modXLabel, "X");
         caption (modYLabel, "Y");
@@ -2719,7 +2796,7 @@ private:
         return -1;
     }
 
-    const ChannelDef* def() const { return locate ? locate (const_cast<Song&> (engine.getSong())) : nullptr; }
+    const ChannelDef* def() const { return locate ? cowRead ([&] { return locate (const_cast<Song&> (engine.getSong())); }) : nullptr; }
 
     // ---- state in and out
     void reload()
@@ -2773,6 +2850,36 @@ private:
                 regions[i] = fromMarkers;
         }
         refresh();
+    }
+
+    // the masters while automation plays them (round 190ti): the value the clip sets, else the state's
+    void followAutomation()
+    {
+        if (! isShowing())
+            return;
+        auto& display = engine.getAutomationDisplay();
+        if (const auto generation = display.getGeneration(); generation != shownGeneration)
+            shownGeneration = generation;
+        else
+            return;
+        for (const auto& [slider, master] : automatedMasters)
+        {
+            if (slider->isMouseButtonDown())
+                continue;
+            const auto v = display.valueOf ({ AutomationTargetKind::channelParam, channel, 0, master });
+            const auto raw = v ? slicex::rawFromValue (master, *v) : state.masters[(std::size_t) master];
+            if ((int) slider->getValue() != raw)
+                slider->setValue (raw, juce::dontSendNotification);
+            if (master == slicex::mModX || master == slicex::mModY)
+            {
+                auto& at = master == slicex::mModX ? pad.x : pad.y;
+                if (at != raw)
+                {
+                    at = raw;
+                    pad.repaint();
+                }
+            }
+        }
     }
 
     void refresh()
@@ -3353,7 +3460,7 @@ private:
 
     void chooseSample (int deck)
     {
-        chooser = lynx::ui::makeFileChooser (tr ("Load sample"), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.wv"); // (round 190rx: the shared chooser)
+        chooser = lynx::ui::makeFileChooser (tr ("Load sample"), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.wv;*.m4a;*.aac"); // (round 190rx: the shared chooser)
         juce::Component::SafePointer<SlicexEditor> self (this);
         lynx::ui::launchChooser (chooser, juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [self, deck] (const juce::FileChooser& fc) {
             if (self != nullptr && fc.getResult().existsAsFile())
@@ -3943,7 +4050,19 @@ private:
     std::vector<Bound> bound;
     std::vector<std::pair<juce::ToggleButton*, int>> checks;
 
-    juce::Slider masterVol, masterRand, masterLfo, masterPitch, modX, modY;
+    MasterSlider masterVol, masterRand, masterLfo, masterPitch, modX, modY;
+    // (round 190ti) the masters' automation targets, and the timer that follows their automation
+    std::vector<std::pair<MasterSlider*, int>> automatedMasters;
+    struct Follow final : juce::Timer
+    {
+        std::function<void()> tick;
+        void timerCallback() override
+        {
+            if (tick)
+                tick();
+        }
+    } follow;
+    std::uint32_t shownGeneration = 0;
     XyPad pad;
     juce::Label modulationLabel, modXLabel, modYLabel, layeringLabel, crossfadeLabel, brand, regionHeader;
     Led modSmooth, sameDeck, autoDump;

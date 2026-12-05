@@ -33,6 +33,8 @@
 #include "ui/MixerComponent.h"
 #include "ui/DetailView.h"
 #include "ui/PlaylistComponent.h"
+#include "ui/RoutingCablesView.h" // round 190sw (issue #292)
+#include "ui/MacMenuBar.h"        // round 190sw (issue #322)
 #include "ui/SessionDialogs.h"
 #include "ui/SimpleWorkflow.h"
 #include "ui/SupportLynx.h"
@@ -51,6 +53,7 @@
 namespace lynx
 {
 class GamepadInput;
+struct SaveProjectRequest; // ui/SaveProjectDialog.h (round 190ue)
 struct SettingsHooks; // (ui/SettingsPages.h)
 namespace folderwatch
 {
@@ -63,6 +66,7 @@ struct State;
 } // namespace gamepad
 
 class LyricsPanel;
+class NotesPanel;
 
 class MainComponent final : public juce::Component,
                             public juce::DragAndDropContainer,
@@ -191,6 +195,8 @@ public:
     // presses keys that would open file choosers and dialogs)
     static std::function<bool (const std::string&)> actionFilterForCheck;
     static std::function<void (const juce::KeyPress&)> keySeenForCheck; // (tests: every key MainComponent::keyPressed gets)
+    static std::function<void()> exitForCheck; // (round 190uk: file.exit calls it instead of quitting)
+    keys::KeyMap& keyMapForOsKeys() noexcept { return keyMap; } // (round 190uk: macOS's key monitor asks for the user's keys)
     // round 190mz (--undoshot190mz): Settings › General › "Alternate undo mode"
     bool getAlternateUndo() const noexcept { return alternateUndo; }
     void setAlternateUndoForSnapshot (bool on) noexcept { alternateUndo = on; }
@@ -204,7 +210,16 @@ public:
     bool isLyricsShowing() const;
     void showReferenceMatch();
     LyricsPanel* getLyricsPanelForSnapshot(); // (docked, made if needed)
-    void commitSongNotes(); // what is being typed in the Lyrics / Notes panel reaches the project now (before a save)
+    void commitSongNotes(); // what is being typed in the Lyrics / Notes panels reaches the project now (before a save)
+    // round 190tj (issue #358, LYNX's own; REAPER SWS's Notes): the Notes window — project, track, insert, marker and clip
+    // notes — docked on the right of the Playlist (the place Lyrics uses) or in its own window
+    void toggleNotes();
+    void showNotes (bool floating);
+    void hideNotes();
+    bool isNotesShowing() const;
+    NotesPanel* getNotesPanel(); // the shown one (docked or floating), else nullptr
+    NotesPanel* getNotesPanelForSnapshot(); // (docked, made if needed)
+    void openNotesFor (int kind, int index); // the menus' "Notes...": itemnotes::Kind, the item
     // Round 190mr (DF-141, owner F3): the window layout goes into the project file with every save (view only: not part
     // of the Song), and a project that has one opens with it (Settings › General › "Load the window layout saved with a
     // project")
@@ -228,6 +243,8 @@ public:
     void showPanelsForSnapshot (std::initializer_list<workspace::Panel> panels);
     void openQuickAddForTest() { showQuickAdd(); } // --windowtest
     Workspace& workspaceForTest() { return workspace; } // --plugwintest dock mode (issue #116)
+    void showActionSearchForCheck() { showActionSearch(); }                        // (round 190ur: #387 check)
+    juce::Component* actionSearchForCheck() const { return actionSearch.get(); } // (null: the palette is closed)
     const keys::KeyMap& getKeyMapForSnapshot() const { return keyMap; }
     keys::KeyMap& keyMapForCheck() { return keyMap; } // (round 190sj: a remap, as Manage shortcuts makes one)
     juce::Component* setupOverlayForTest() const { return setupOverlay.get(); }
@@ -277,6 +294,7 @@ public:
     // issue #232 stage 2 (round 190nz, --tabs2shot190nz): the Window menu and the audio device bar without other windows
     juce::PopupMenu windowMenuForSnapshot() { return windowMenu(); }
     void setProjectNameForSnapshot (const juce::String& name) { projectName = name; updateTitle(); }
+    void saveForSnapshot (bool askForFile) { save (askForFile); } // (PR #373: the Save as window without a menu click)
     void showWindowMenuForSnapshot (bool on) { windowMenuShown = on; menuItemsChanged(); resized(); }
     windowaudio::Link* windowAudioForSnapshot() { return windowAudio.get(); }
     juce::Component& windowAudioBarForSnapshot() { return windowAudioBar; }
@@ -347,6 +365,10 @@ public:
     void setMetersForSnapshot (double cpu, std::int64_t memory, int polyphony) { perfMeter.setValues (cpu, memory, polyphony); }
     // round 190kn (--details190knshot): the toolbar's output display, CPU panel and hint bar
     toolbar::OutputMonitor& getOutputForSnapshot() noexcept { return output; }
+    toolbar::TimeDisplay& getTimeDisplayForSnapshot() noexcept { return timeDisplay; }        // (round 190so)
+    toolbar::SecondaryTime& getSecondaryTimeForSnapshot() noexcept { return secondaryTime; }  // (round 190so)
+    bool secondaryInOverflowForSnapshot() const noexcept { return secondaryInOverflow; }     // (round 190so)
+    Workspace& getWorkspaceForSnapshot() noexcept { return workspace; }                      // (round 190so)
     juce::Component& getAudioEditorButtonForSnapshot() noexcept { return audioEditorButton; } // (round 190mv, DF-35)
     juce::Component& getMasterPitchForSnapshot() noexcept { return masterPitch; }             // (round 190mv, DF-22)
     void openMasterAudioEditorForSnapshot (bool newOne) { openMasterAudioEditor (newOne); }
@@ -372,6 +394,17 @@ public:
     // the Multilink button's right-click menu (round 190ey: shown by it, and the shot route's)
     juce::PopupMenu getMultilinkMenuForSnapshot();
     PlaylistComponent& getPlaylistForSnapshot() { return playlist; }
+    // round 190sq (issue #251 follow-up): Save / Save as with the dialog's answer given (no dialog), the dialog's title,
+    // and the project file now
+    void saveForCheck (bool askForFile, const juce::File& answer = {}) { saveChoiceForCheck = answer; save (askForFile); }
+    const juce::String& saveDialogTitle() const noexcept { return saveDialogTitleForCheck; }
+    const juce::File& currentFileForCheck() const noexcept { return currentFile; }
+    // round 190ue (PR #373): the Save as window's checks: its Location for a new project (not the user's Documents), the
+    // file dialog's answer once the window is open (its Skip), FL's "ask" switch, Save to new project folder
+    void setSaveWindowFolderForCheck (const juce::File& folder) { saveWindowFolderForCheck = folder; }
+    void setSaveChoiceForCheck (const juce::File& answer) { saveChoiceForCheck = answer; }
+    bool& askSaveWindowForCheck() noexcept { return askSaveWindow; }
+    void saveToNewProjectFolderForCheck() { saveToNewProjectFolder(); }
     juce::PopupMenu tempoMenuForSnapshot() { return tempoDisplay.buildMenu(); } // (round 190mp, DF-16)
     // round 190mr (--details190mrshot): the Extended Hint Panel, saves that keep the layout, the undo key, the drag reveal
     void showExtendedHintForSnapshot (bool on) { showExtendedHint (on); }
@@ -412,7 +445,7 @@ private:
     SettingsHooks settingsHooks(); // (round 190on: openSettings' hooks, the command palette's too)
     int lastSettingsPage = 3; // the page openSettings showed last (SettingsPage::general at first): Ctrl+, opens it (issue #181)
     void showPluginManager();
-    void showShortcutManager();
+    void showShortcutManager (const std::string& changeAction = {}); // (#351, round 190sr: the palette's Change shortcut...)
     void showActionSearch(); // #228 (round 190nq): "?"
     std::vector<PaletteItem> commandPaletteItems(); // round 190on (P2): what the command palette lists
     double lastPaletteOpenMs = 0.0;                 // (how long the last open took: --snapshot)
@@ -444,6 +477,7 @@ private:
     void stopAndRewind (bool toStart = false); // toStart: the very start, ignoring "Remember seek time"
     void showStopMenu(); // right-click on Stop: "remember seek time", panic // the Stop button
     double playStartTicks = 0.0;
+    int markerStopsSeen = 0, markerMetronomeSeen = 0; // (issue #304, round 190sv: the command markers' events handled)
     // FL's seek mark (issue #169, transportedit::stopReturnTarget): where Stop / Space go back to, its mode, the ruler
     // clicks already taken in (EditorGlobals::seekMarkSerial), and whether the transport is paused (Ctrl+Space)
     double returnTicks = -1.0;
@@ -498,6 +532,33 @@ private:
     void deleteCurrentPattern();
     void splitPatternByChannelNow();
     void hidePanelForTrackOnly(); // round 190iu: Track-only mode (core/TrackOnly.h)
+public:
+    void applyRoutingCables();    // round 190sw (issue #292): the cables' gutter in or out
+    // Issue #322 (round 190sw, core/MacMenuBar.h): the menus in macOS's system menu bar and / or the window's row, as
+    // Settings › General › "Menu bar (macOS)" says; applyMacMenu after a change. For the checks: the model the system bar
+    // shows, whether the window's row is hidden, the key press a shortcut text stands for.
+    void applyMacMenu (bool install = true); // (false: the window's row only, the system bar left as it is)
+    MacMenuModel& macMenuForCheck() noexcept { return *macMenu; }
+    bool menuRowHiddenForCheck() const noexcept { return menuRowHidden; }
+    juce::Component& menuBarForCheck() noexcept { return menuBar; }
+    std::optional<juce::KeyPress> keyForShortcutText (const juce::String& text);
+    // (Linux / Windows checks and pictures: the window as a Mac shows it with the menus in its menu bar)
+    void forceMenuRowHiddenForCheck (bool hidden)
+    {
+        menuRowHidden = hidden;
+        menuBar.setVisible (! hidden);
+        resized();
+        repaint();
+    }
+    RoutingCablesView& routingCablesForCheck() noexcept { return routingCables; } // (round 190sw, issue #292)
+    PlaylistArea& playlistAreaForCheck() noexcept { return playlistArea; }
+private:
+    std::unique_ptr<MacMenuModel> macMenu;
+    juce::PopupMenu appleMenuItems; // About and Settings in the Mac application menu
+    bool menuRowHidden = false;
+    bool menusReady = false; // (the constructor has ended: the menus can be built for macOS's menu bar)
+    std::map<juce::String, keys::Chord> chordOfShortcutText; // (keyForShortcutText; cleared when the key map changes)
+    void showAboutWindow();
     void clonePatternNow();
     void movePatternNow (int delta);
 
@@ -523,6 +584,11 @@ private:
     // menu bar
     juce::StringArray getMenuBarNames() override;
     juce::PopupMenu getMenuForIndex (int index, const juce::String& name) override;
+    // round 190tr (#300): the bar's menu as LYNX builds it (getMenuForIndex applies the user's edits, Customize › Menus),
+    // its id ("File", ... "Help", "Window"), and any menu Customize › Menus lists, built as it would open now
+    juce::PopupMenu buildBarMenu (int index, const juce::String& name);
+    std::string barMenuId (int index) const;
+    juce::PopupMenu menuForCustomize (const std::string& id);
     void menuItemSelected (int, int) override {}
     void rememberRecent (const juce::File& file);
     // `picked`: the patterns picked in the Playlist picker when the menu opens from there (FL renders all of them)
@@ -535,6 +601,7 @@ private:
     void addLastTweakedItems (juce::PopupMenu& menu, const AutomationTarget& target);
     // File › Import › MIDI file... (REA round 143)
     void importMidiFile();
+    void importAudioFile(); // issue #366 (round 190tp, LYNX extra): File › Import › Audio file...
     void importMidiFileWithWindow (const juce::File& file);
     // round 190pe (P11, LYNX extra): File › Import › Tracks from another project (ui/TrackImportDialog.h, core/TrackImport.h)
     void importTracksFromProject();
@@ -608,6 +675,37 @@ private:
     // `afterSaved`: runs once the project is on disk, also when a "Save as" dialog had to ask first (never after a
     // cancelled dialog or a failed save).
     void save (bool askForFile, std::function<void()> afterSaved = {});
+public:
+    // Round 190sp (0.1.33 perf, QUEUE item 21): a save writes the project on a worker thread, as the timed backup does: the
+    // message thread reads the plugins' states and copies the song, then answers again (Patience: 0.6 s on a fast disk, 1.4 s
+    // on a hard disk before). The project counts as saved from that copy on (an edit made while the file is written marks it
+    // modified again); a write that fails says so, as before, and marks it modified. Waits for a save still being written
+    // and finishes it here (its title, Recent files, `afterSaved`): another save, Save changes? / quit, closing the window,
+    // and --demo's file.save (scripts expect the file on disk) call it.
+    void finishPendingSave();
+    bool isSaveWriting() const noexcept { return pendingSave != nullptr; }
+private:
+    struct SaveJob
+    {
+        juce::File file, backup; // the project's file; the copy of the version it replaces (none: no copy)
+        juce::String stem;       // the backups' name (rotated once the copy is good)
+        std::function<void()> onSaved; // message thread, after a good write
+        bool ok = false, backupOk = false, finished = false;
+        juce::String error;
+        juce::WaitableEvent written { true }; // (manual reset: it stays signalled once the file is written)
+    };
+    std::shared_ptr<SaveJob> pendingSave;
+    // the copy of the song and the layout go to the worker; `onSaved` runs on the message thread after a good write
+    void writeProjectInBackground (const juce::File& file, bool keepReplacedCopy, std::function<void()> onSaved);
+    void finishSave (const std::shared_ptr<SaveJob>& job);
+    // Writes the project to `file` (plugin states, the overwritten copy, the project clock, the recent list; on a worker,
+    // round 190sp); with `collectSamples` and the "Always collect and save" setting on, the used files are copied in first.
+    void writeProjectFile (const juce::File& file, std::function<void()> afterSaved, bool collectSamples);
+    // The regular file dialog for Save as (FL's for a saved project; the Save as window's Skip).
+    void chooseSaveFile (std::function<void()> afterSaved);
+    // PR #373 (round 190ue): FL's Save as window (ui/SaveProjectDialog.h) and what its Save / Skip do.
+    void openSaveProjectDialog (std::function<void()> afterSaved, bool forNewFolder);
+    void saveFromWindow (const SaveProjectRequest& request, std::function<void()> afterSaved);
     void exportAudio (int format = -1); // −1: the last export's format(s); 0 WAV, 1 MP3, 2 OGG, 3 FLAC alone
     void exportForOtherApps();          // File › Export › For other apps... (round 184a S9; also the Finish dock's row)
     void exportMidiFile();
@@ -658,7 +756,6 @@ private:
     liveui::Context liveContext();       // the live session's (round 169b)
     void startLiveFromCommandLine();     // --live-host code.txt / --live-join CODE|@code.txt (scripted GUI checks)
     void collectSamples();
-    void keepOverwrittenCopy (const juce::File& file); // the previous file of a save, kept in the backup folder
     void rotateBackups (const juce::String& stem);
     // unused recordings (REA round 134, FL's "Delete unused recorded files" / "Delete unused files and save project")
     void offerToDeleteUnusedRecordings (bool keepsCurrentState, std::function<void()> then);
@@ -667,6 +764,7 @@ private:
     juce::File recordingFolderFor (const juce::File& projectFile) const;
     std::vector<std::string> savedSamples;            // samples of the project as it is on disk (when last unmodified)
     bool askUnusedRecordings = true;                  // Settings › General › Backup
+    bool askSaveWindow = true;                        // round 190ue: the Save as window for a new project (Settings › General › Backup)
     void startSession();                              // crash detection: a marker that a clean exit removes
     void checkPreviousSession (juce::Time sessionStart);
 public:
@@ -811,6 +909,11 @@ private:
         explicit TempoDisplay (AudioEngine& e) : engine (e) {}
         // round 190iv: BandLab's tempo segment ("120 bpm") in Simple, Live's 17 px box ("167.00") in Clip-launch
         toolbarlayout::Look look = toolbarlayout::Look::fl;
+        // round 190tb (capture C4): FL's tempo shows the up-down pointer (drag up / down changes it)
+        juce::MouseCursor getMouseCursor() override
+        {
+            return look == toolbarlayout::Look::fl ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor;
+        }
         void paint (juce::Graphics& g) override;
         void mouseDown (const juce::MouseEvent& e) override;
         void mouseDrag (const juce::MouseEvent& e) override;
@@ -825,18 +928,28 @@ private:
         juce::PopupMenu buildMenu(); // (round 190mp: the shots read it)
         void showTap();
 
+        // round 190tv (issue #364, FL 2026 live check): the unit a drag or a notch moves at `x` in the FL look (1 BPM on the
+        // whole number and its '.', 0.1 / 0.01 / 0.001 on the decimals); from the last paint
+        double unitAt (int x) const;
+
     private:
         bool isOnDecimals (int x) const;
         void setBpm (double bpm);
         ui::ValueSpec spec() const;
         AudioEngine& engine;
-        double startBpm = 0.0;
+        double startBpm = 0.0, dragUnit = 1.0;
+        float decimalsX = 0.0f, digitWidth = 0.0f; // (round 190tv: the first decimal's left edge and a decimal's cell)
         bool dragOnDecimals = false, dragging = false;
         juce::String typed;                                      // (round 190oa: the digits typed while held)
         juce::Component::SafePointer<juce::Component> focusBefore; // (the keys go back there on release)
         int decimalX = 0; // x of the decimal point, from the last paint
     };
     TempoDisplay tempoDisplay { engine };
+
+public:
+    TempoDisplay& getTempoDisplayForCheck() { return tempoDisplay; } // (round 190tv: the --round190tvtest check)
+
+private:
 
     // The toolbar's pattern selector (FL's PatSelect, a TVectorDigiWheel; REA round 170a §3): a click opens the list as
     // before, a left-drag up / down and the wheel step through the patterns (no list to open and read).
@@ -957,6 +1070,8 @@ private:
 
     // the time display with the song position slider under it, master volume and pitch, meters
     toolbar::TimeDisplay timeDisplay { engine };
+    toolbar::SecondaryTime secondaryTime { timeDisplay }; // round 190so (#343, LYNX extra)
+    bool secondaryInOverflow = false; // (round 190so: the toolbar had no room for it: it is in the » menu)
     toolbar::SongPositionBar songPosition { engine };
     toolbar::MasterKnob masterVolume { engine, toolbar::MasterKnob::Kind::volume };
     toolbar::MasterKnob masterPitch { engine, toolbar::MasterKnob::Kind::pitch };
@@ -1006,6 +1121,62 @@ private:
     void layoutUnderToolbar();                              // the edit tray, the update bar and the workspace
     void paintLookToolbar (juce::Graphics& g);              // the Simple / Live band and capsules
     juce::PopupMenu makeToolbarMoreMenu();                  // "⋯": what the look leaves off its bar
+    // --- round 190ss (0.1.33 block C, ui/Customise190ss.inc): user toolbar presets (#297), pinned palette actions (#352), the
+    // Working time panel (#306), panels resized by hand, the keyboard button's middle-click (#307), the Customize dialog
+    toolbar::WorkTimePanel workTimePanel;
+    toolbar::PinnedBar pinnedBar;
+    void initCustomise();
+    static void askText (juce::Component& owner, const juce::String& title, const juce::String& initial, std::function<void (const juce::String&)> done);
+    void showCustomize (int tab);                           // Customize: 0 Toolbar, 1 Pinned actions, 2 Track header
+    toolbar::CustomizePanel::Host customizeHost();
+    juce::Component::SafePointer<toolbar::CustomizePanel> customizeDialog;
+    bool customizeApplying = false;
+    int pinRowHeight = 0;
+    int laidOutHint = 0;                                    // the hint column's width as laid out (the edit mode's grip)                                   // the pinned actions' own row under the toolbar (0: none)
+    std::vector<toolbarlayout::UserPreset> userPresets;     // FL's "User Presets" (settings folder, toolbar-presets.txt)
+    bool userPresetsRead = false;
+    double pinStatesAtMs = 0.0;                             // (when the pins' states were last asked for by the timer)
+    std::uint64_t pinStatesStamp = 0;                       // the publish count the pins' states were asked at
+    static juce::File userPresetsFile();
+    void readUserPresets();
+    void writeUserPresets();
+    void addPresetItems (juce::PopupMenu& presets);         // Factory presets, User presets, Save preset as..., Delete preset
+    void savePresetAs (std::function<void()> then = {});
+    void deleteUserPreset (int index);
+    void pinAction (const std::string& id, const juce::String& name); // (also unpins when pinned)
+    bool isPinned (const std::string& id) const { return toolbarLayout.indexOfPin (id) >= 0; }
+    void runPin (int index);
+    void showPinMenu (int index);
+    juce::PopupMenu pinnedActionsMenu();                    // every pin as a menu item (the » and "⋯" menus)
+    void refreshPinStates();
+    void migratePins();                                      // (round 190ss: translated menu paths -> English, once)
+    bool pinsMigrated = false;
+    void placePinnedRow();                                   // the own row under the toolbar (or hides it)
+    void showWorkTimeMenu();
+    void openPlayedInstrument();                             // #307: the typing keyboard's instrument, else the Channel rack
+    int handWidth (toolbarlayout::Group g, int natural, int least) const; // a width set by hand, or `natural`
+public:
+    // (--custom190ssshot / --selftest)
+    std::vector<toolbarlayout::UserPreset>& userPresetsForSnapshot() { readUserPresets(); return userPresets; }
+    void pinActionForSnapshot (const std::string& id, const juce::String& name) { pinAction (id, name); }
+    toolbar::PinnedBar& pinnedBarForSnapshot() noexcept { return pinnedBar; }
+    toolbar::WorkTimePanel& workTimeForSnapshot() noexcept { return workTimePanel; }
+    juce::PopupMenu pinnedActionsMenuForSnapshot() { return pinnedActionsMenu(); }
+    void refreshPinStatesForSnapshot() { refreshPinStates(); }
+    void migratePinsForSnapshot() { migratePins(); }
+    void showCustomizeForSnapshot (int tab) { showCustomize (tab); }
+    juce::PopupMenu presetsMenuForSnapshot() { juce::PopupMenu m; addPresetItems (m); return m; }
+    toolbar::CustomizePanel* customizeForSnapshot() const noexcept { return customizeDialog.getComponent(); }
+    // round 190tr (#300, src/Round190trCheck.inc): the palette's list, and a bar menu as LYNX builds it (no user edits)
+    std::vector<PaletteItem> paletteItemsForCheck() { return commandPaletteItems(); }
+    juce::PopupMenu barMenuForCheck (int index, const juce::String& name) { return buildBarMenu (index, name); }
+    toolbar::CustomizePanel::Host customizeHostForSnapshot() { return customizeHost(); }
+    void openPlayedInstrumentForSnapshot() { openPlayedInstrument(); }
+    int pinRowHeightForSnapshot() const noexcept { return pinRowHeight; }
+    juce::Rectangle<int> panelBoundsForSnapshot (toolbarlayout::Group g) const { return panelBounds[(std::size_t) g]; }
+    juce::Rectangle<int> fixedToolbarAreaForSnapshot() const { return fixedToolbarArea; }
+    PaletteItem resolvePaletteEntry (const std::string& id); // a palette entry by its id (run / state), without the whole list
+private:
     void updateLookFields();                                // the main window's timer: signature, quantisation, states
     void refreshSaveStatus();
     std::vector<juce::Component*> lookOnlyParts();          // the parts the FL look never shows
@@ -1130,6 +1301,7 @@ private:
     PlaylistComponent playlist;
     PatternPicker picker { engine, playlist };
     PlaylistArea playlistArea { picker, playlist };
+    RoutingCablesView routingCables { engine, playlist }; // issue #292 (round 190sw)
     StartupStep stepPlaylist { "  window: playlist" };
     layoutstyle::Style layoutStyle = layoutstyle::Style::pattern;
     layoutstyle::SettingsReader startStyle; // the style saved in the UI settings (applied when the window is ready)
@@ -1144,6 +1316,9 @@ public:
     juce::Component* showLoopsDockForSnapshot() { showLoopsDock(); return loopsDock.get(); }
 private:
     juce::Component::SafePointer<juce::Component> lyricsWindowPanel, referenceMatchPanel;
+    std::unique_ptr<juce::Component> notesDock; // round 190tj: the docked Notes window (made when first shown)
+    juce::Component::SafePointer<juce::Component> notesWindowPanel; // (and the one in its own window)
+    std::unique_ptr<NotesPanel> makeNotesPanel (bool floating);
     void refreshSongNotes(); // the song changed: the panels above follow
     bool lanesBeforeClipLaunch = false; // the Automation lanes setting to go back to
     void addLayoutStyleItems (juce::PopupMenu& menu);
@@ -1164,6 +1339,7 @@ private:
     void toggleHotSwap (const hotswap::Target& target); // round 190ce (core/HotSwap.h)
     // Slice 2: the Piano roll docked in the detail view's Clip page (its panel lets go of it meanwhile)
     bool pianoRollDocked = false;
+    std::pair<int, int> dockedNotesShown { -1, -1 }; // round 190uq: the pattern / channel the docked Piano roll last scrolled to
     juce::Component* dockPianoRoll (int pattern);
     void pianoRollPanelWillShow (Panel panel);
     void undockPianoRoll();
@@ -1193,6 +1369,7 @@ private:
     bool pianoRollDockActive = false;
     bool runDetailAction (const std::string& id);
     void openGridClip (int track, int scene);
+    void addRackSelectionItems190ta (juce::PopupMenu& menu, bool second); // round 190ta: FL's Channel rack menu selection items
     MixerComponent mixer;
     StartupStep stepMixer { "  window: mixer" };
     BrowserComponent browser;
@@ -1211,6 +1388,9 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File demoSaveTarget; // round 190pl (--demo file.save): the file the next Save as... writes without its file dialog
     juce::File currentFile;
+    juce::File saveChoiceForCheck;       // round 190sq: the save dialog's answer, given by a check (no dialog)
+    juce::File saveWindowFolderForCheck; // round 190ue: the Save as window's Location for a new project in a check
+    juce::String saveDialogTitleForCheck; // round 190sq: the last save dialog's title
     juce::File importedFlpFile; // the .flp the current project was imported from (until another project is opened)
     juce::String importedSuffix; // " (imported from FL Studio)" in the title until saved as .lynx
     juce::String projectName; // suggested name for export (also from an imported .flp)

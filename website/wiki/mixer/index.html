@@ -59,7 +59,7 @@ lang=pick(q)||pick(saved);
 if(!lang){var nl=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language];for(var i=0;i<nl.length&&!lang;i++)lang=pick(nl[i]);}
 lang=lang||"en";
 if(q&&pick(q))try{localStorage.setItem("lynx-lang",lang);}catch(e){}
-window.LYNX_LANG=lang;window.LYNX_V="d4545759";
+window.LYNX_LANG=lang;window.LYNX_V="43f3dd22";
 var F={"ja":"JP","ko":"KR","zh-Hans":"SC","zh-Hant":"TC"};
 (window.LYNX_FONT=function(l){if(!F[l]||document.getElementById("cjk-"+l))return;var k=document.createElement("link");k.id="cjk-"+l;k.rel="stylesheet";
   k.href="https://fonts.googleapis.com/css2?family=Noto+Sans+"+F[l]+":wght@400;500;700&display=swap";document.head.appendChild(k);})(lang);
@@ -77,7 +77,7 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/site.css?v=d4545759">
+<link rel="stylesheet" href="/assets/site.css?v=43f3dd22">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -108,7 +108,7 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
 <p>A muted insert keeps its meter moving. In new projects and in imported FL Studio projects it also keeps running its effects, and only its output to the Master and its sends is cut. To stop a muted insert from processing, turn on <code>Muted inserts don't process (LYNX, saves CPU; this project)</code> in the insert menu's <code>Mixer</code> section or in <code>Options › Mixer</code>. Its meter then stops and its effects start fresh when you unmute it.</p>
 <h2 id="effects">Effects</h2>
 <p>The effects panel shows the slots of the selected insert, ten rows at a time; the list scrolls when the insert has more. The <code>+</code> tab under the list adds a slot, one per click, up to 25.</p>
-<ul><li>Drag a slot, or use the wheel over it, to move it up or down.</li><li>Right-click a slot for its options (replace, move, delete).</li><li><code>Delete...</code> in a slot's menu, or <code>Del</code> while the menu is open, asks before it deletes the plugin, as in FL Studio. With <code>Remember my choice</code> ticked it no longer asks, and <code>Manage messages</code> in the General settings brings the question back.</li><li><code>Group into Audio Effect Rack</code> in the slot's menu puts the effect into a new rack, and <code>Group all into Audio Effect Rack</code> does it for the whole chain. <code>Ungroup</code> puts a one-chain rack's effects back into the slots.</li><li>The switch in the panel's header turns all effects of the insert on or off.</li><li>You can drag an effect from the <a href="/wiki/browser/">Browser</a>'s Plugin database onto an insert or an effect slot.</li><li><code>Clean voice</code> in the insert menu puts a ready vocal clean-up chain on the insert.</li></ul>
+<ul><li>Drag a slot, or use the wheel over it, to move it up or down.</li><li>Right-click a slot for its options (replace, move, delete).</li><li><code>Delete...</code> in a slot's menu, or <code>Del</code> while the menu is open, asks before it deletes the plugin, as in FL Studio. With <code>Remember my choice</code> ticked it no longer asks, and <code>Manage messages</code> in the General settings brings the question back.</li><li><code>Group into Audio Effect Rack</code> in the slot's menu puts the effect into a new rack, and <code>Group all into Audio Effect Rack</code> does it for the whole chain. <code>Ungroup</code> puts a one-chain rack's effects back into the slots.</li><li>The switch in the panel's header turns all effects of the insert on or off. So does the plug in the row of icons under each strip, as in FL Studio; right-click it to open the insert's effect editors.</li><li>You can drag an effect from the <a href="/wiki/browser/">Browser</a>'s Plugin database onto an insert or an effect slot.</li><li>To copy an effect to another insert, drag <code>Save preset as...</code> from the slot's menu onto that insert's strip (the copy goes into its first free slot) or onto a slot of the effects panel (it replaces what is there). The copy keeps the plugin's current settings. With <code>Drag an effect slot onto another insert to copy it (LYNX)</code> on, as it is by default, you can also drag the slot's name out of the panel onto a strip.</li><li>To copy a whole insert, drag <code>Save mixer track state as...</code> from the insert menu's <code>File</code> submenu onto another strip. That insert gets the same effects, level, pan, EQ, name and color, and keeps its own routing.</li><li><code>Clean voice</code> in the insert menu puts a ready vocal clean-up chain on the insert.</li></ul>
 <h2 id="edison-in-a-slot">Edison in a slot</h2>
 <p>Edison, the audio editor and recorder, can sit in any effect slot, several per insert. Its window is the audio editor with a row of recording controls.</p>
 <ul><li><code>Open audio editor</code> (<code>Ctrl+E</code>) in the insert menu loads Edison into the insert's first empty slot and opens it. <code>Open audio editor and record</code> (<code>Shift+E</code>) loads it ready to record when the song plays.</li><li>The record modes are <code>Now</code>, <code>On input</code> (the default: it waits for the input to pass a threshold), <code>Input</code> and <code>On play</code>. <code>Append</code> puts a new recording after the audio already there. The maximum recording time is <code>Forever</code> or 1, 3, 5, 10, 30 or 60 minutes: a new slot starts at 30, <code>Open audio editor and record</code> sets 5.</li><li><code>Slave</code> plays Edison's audio at the song's time while the song plays.</li><li>Edison keeps recording after you close its window.</li><li><code>Tools › Macros › Remove all Edison instances</code> empties every Edison slot in the project, after a question.</li><li>Edison slots in FL Studio projects (.flp) open with their audio.</li></ul>
@@ -122,7 +122,7 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
 <h2 id="groups-and-vca-faders">Groups and VCA faders</h2>
 <p>Mixer groups fold with their chevron (or <code>Alt</code>+click for all groups). A VCA fader moves the level of its member inserts while they keep their own faders. Create one from the insert menu: under Group, choose <code>VCA › New VCA from selected</code>.</p>
 <h2 id="recording">Recording</h2>
-<p>Each insert has a record-arm button. With an insert armed, Rec and Play record its audio input into a Playlist clip. <code>Shift+R</code> arms the selected insert and starts recording in one step. See <a href="/wiki/recording/">Recording</a>.</p>
+<p>Each insert has a record-arm button: the dot in the row of icons under its strip, and the button beside the input box of the effects panel. With an insert armed, Rec and Play record its audio input into a Playlist clip. An armed insert with no input records the audio routed into it, at the position chosen in the input box's menu (<code>Post EQ</code> by default), so you can bounce an insert while you listen. <code>Shift+R</code> arms the selected insert and starts recording in one step. See <a href="/wiki/recording/">Recording</a>.</p>
 <p>When you pick an external input for an insert that also records other audio, LYNX SHARE asks whether to switch it to <code>External input only</code>, so the take holds the input alone. <code>Mixer › Disk recording › Line up recordings with the audio latency</code> in the insert menu is on by default. Turned off, recorded takes are placed with no latency compensation at all.</p>
 <h2 id="keys">Keys</h2>
 <p><code>Ctrl+L</code> and <code>Ctrl+Shift+L</code> have this meaning only while the Mixer has focus.</p>
@@ -140,8 +140,8 @@ if(lang!=="en"){h.classList.add("i18n-wait");setTimeout(function(){h.classList.r
   <p class="legal" data-i18n="legal">LYNX SHARE is an independent project, not affiliated with or endorsed by Image-Line, Ableton or BandLab. FL Studio and FL Studio Mobile are trademarks of Image-Line Software; Ableton and Live are trademarks of Ableton AG; BandLab is a trademark of BandLab Technologies.</p>
 </div></footer>
 <script>window.LYNX_EN={"dl.yours":"Your system","aria.step":"{0}, step {1}","ws.none":"Nothing found","ws.ph":"Search the wiki"};</script>
-<script src="/assets/site.js?v=d4545759" defer></script>
-<script src="/assets/wiki.js?v=d4545759" defer></script>
-<script src="/assets/motion.js?v=d4545759" defer></script>
+<script src="/assets/site.js?v=43f3dd22" defer></script>
+<script src="/assets/wiki.js?v=43f3dd22" defer></script>
+<script src="/assets/motion.js?v=43f3dd22" defer></script>
 </body>
 </html>

@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "core/Inflate.h"
+#include "core/KeyText.h"
 #include "engine/PluginHost.h"
 #include "ui/I18nData.h"
 #include "ui/I18nEnglish.h"
@@ -64,14 +65,23 @@ std::shared_ptr<const TextMap> textMap()
     return std::atomic_load (&textMapSlot());
 }
 
+// Issue #393 (round 190uv): the key names of a text for the platform (macOS: ⌘ / ⌥ / Apple's chords; core/KeyText.h). Only
+// texts whose English names a modifier change; Windows and Linux keep the text as written.
+juce::String withPlatformKeys (const juce::String& english, const juce::String& shown)
+{
+    if (keytext::displayOs() != modmap::Os::mac || ! (english.contains ("Ctrl") || english.contains ("Alt") || english.contains ("Shift+")))
+        return shown;
+    return juce::String::fromUTF8 (keytext::platformText (english.toStdString(), shown.toStdString(), modmap::Os::mac).c_str());
+}
+
 juce::String translated (const juce::String& english)
 {
     if (const auto map = textMap())
     {
         const auto it = map->find (english);
-        return it != map->end() ? it->second : english;
+        return withPlatformKeys (english, it != map->end() ? it->second : english);
     }
-    return english; // (no table: English as written)
+    return withPlatformKeys (english, english); // (no table: English as written)
 }
 } // namespace
 
@@ -121,6 +131,14 @@ juce::String tr (const char* englishUtf8, std::initializer_list<juce::String> ar
     for (const auto& a : args)
         text = text.replace ("{" + juce::String (i++) + "}", a);
     return text;
+}
+
+juce::String trKeys (const char* englishUtf8, std::initializer_list<juce::String> keyTexts)
+{
+    std::vector<std::string> list;
+    for (const auto& k : keyTexts)
+        list.push_back (k.toStdString());
+    return juce::String::fromUTF8 (keytext::fillKeys (tr (englishUtf8).toStdString(), list).c_str());
 }
 
 namespace i18n
@@ -240,6 +258,17 @@ void initialise (const juce::StringArray& args)
         save (id);
     }
 
+    apply (id);
+}
+
+void setKeyTextOs (modmap::Os os)
+{
+    keytext::setDisplayOs (os);
+    textGeneration().fetch_add (1, std::memory_order_release); // (tr()'s caches start again)
+}
+
+void apply (const juce::String& id)
+{
     currentId() = id;
     // English has no translation table; its display table (resources/i18n/en/display.txt) changes what a few keys show
     const auto table = id == "en" ? juce::String::fromUTF8 (data::englishDisplay) : tableText (id);
@@ -257,6 +286,30 @@ void initialise (const juce::StringArray& args)
     std::atomic_store (&textMapSlot(), map);
     textGeneration().fetch_add (1, std::memory_order_release);
     juce::LocalisedStrings::setCurrentMappings (strings);
+}
+// Round 190ss: the English key of a text shown in the current language (the current table read backwards; the first key
+// when two translate alike). Built on first use and again after the language's texts changed. Message thread.
+juce::String english (const juce::String& shown)
+{
+    static unsigned builtFor = ~0u;
+    static std::unordered_map<juce::String, juce::String, StringHash> reverse;
+    const auto generation = textGeneration().load (std::memory_order_acquire);
+    if (builtFor != generation)
+    {
+        reverse.clear();
+        if (const auto map = textMap())
+            for (const auto& [key, value] : *map)
+                if (value != key)
+                {
+                    reverse.emplace (value, key);
+                    // (issue #393: on macOS a text naming keys is shown with the Mac's names)
+                    if (const auto shown = withPlatformKeys (key, value); shown != value)
+                        reverse.emplace (shown, key);
+                }
+        builtFor = generation;
+    }
+    const auto it = reverse.find (shown);
+    return it != reverse.end() ? it->second : shown;
 }
 } // namespace i18n
 } // namespace lynx

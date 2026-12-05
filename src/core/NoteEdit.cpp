@@ -19,7 +19,7 @@ bool valid (const Pattern& p, int i)
 
 void sortTracking (Pattern& pattern, std::vector<int>& tracked)
 {
-    sortByStartTracking (pattern.notes, tracked);
+    sortByStartTracking (pattern.notes.edit(), tracked);
 }
 
 void remove (Pattern& pattern, std::vector<int> indices)
@@ -360,6 +360,14 @@ std::int64_t snapRound (double tick, std::int64_t step)
         return (std::int64_t) std::floor (tick + 0.5);
 
     return (std::int64_t) std::floor (tick / (double) step + 0.5) * step;
+}
+
+std::int64_t paintStride (std::int64_t length, std::int64_t grid)
+{
+    length = std::max<std::int64_t> (1, length);
+    if (grid <= 1)
+        return length;
+    return (length + grid - 1) / grid * grid;
 }
 
 bool paintWouldStack (const std::vector<Clip>& playlist, const Clip& c)
@@ -1446,6 +1454,81 @@ int addPatternMarker (Pattern& pattern, const Marker& marker)
         if (pattern.markers[(std::size_t) i] == m)
             return i;
     return -1;
+}
+
+int addPatternMarkersEvery (Pattern& pattern, int bars, std::int64_t from, std::int64_t to, std::int64_t end, Meter meter)
+{
+    bars = std::max (1, bars);
+    const auto bar = std::max<std::int64_t> (1, meter.bar());
+    if (from < 0 || to <= from)
+    {
+        from = 0;
+        to = std::max<std::int64_t> (end, bar);
+    }
+    int added = 0;
+    for (auto tick = (from + bar - 1) / bar * bar; tick < to; tick += bar)
+    {
+        const auto number = tick / bar + 1;
+        if ((number - 1) % bars != 0
+            || std::any_of (pattern.markers.begin(), pattern.markers.end(), [tick] (const Marker& m) { return m.tick == tick; }))
+            continue;
+        Marker m;
+        m.tick = tick;
+        m.name = std::to_string (number);
+        addPatternMarker (pattern, m);
+        ++added;
+    }
+    return added;
+}
+
+int addPatternMarkerPair (Pattern& pattern, std::int64_t from, std::int64_t to, const std::string& base)
+{
+    if (from < 0 || to <= from)
+        return 0;
+    const auto name = [&base] (const char* part) { return base.empty() ? std::string (part) : base + " - " + part; };
+    Marker start;
+    start.tick = from;
+    start.name = name ("start");
+    addPatternMarker (pattern, start);
+    Marker end;
+    end.tick = to;
+    end.name = name ("end");
+    addPatternMarker (pattern, end);
+    return 2;
+}
+
+int deletePatternMarkersIn (Pattern& pattern, std::int64_t from, std::int64_t to)
+{
+    const auto before = pattern.markers.size();
+    if (from >= 0 && to > from)
+        std::erase_if (pattern.markers, [from, to] (const Marker& m) { return m.tick >= from && m.tick < to; });
+    else
+        pattern.markers.clear();
+    return (int) (before - pattern.markers.size());
+}
+
+std::pair<std::int64_t, std::int64_t> spanOf (const std::vector<Note>& notes, const std::vector<int>& selected)
+{
+    std::int64_t from = -1, to = -1;
+    for (auto i : selected)
+        if (i >= 0 && i < (int) notes.size())
+        {
+            const auto& n = notes[(std::size_t) i];
+            from = from < 0 ? n.start : std::min (from, n.start);
+            to = std::max (to, n.start + std::max<std::int64_t> (1, n.length));
+        }
+    return { from, from < 0 ? -1 : to };
+}
+
+std::pair<std::int64_t, std::int64_t> movedTimeSelection (std::int64_t from, std::int64_t to, int direction)
+{
+    if (from < 0 || to <= from || direction == 0)
+        return { -1, -1 };
+    const auto length = to - from;
+    const auto start = from + (direction < 0 ? -length : length);
+    if (start < 0)
+        return { -1, -1 };
+    return { start, start + length };
 }
 
 int addPatternAutoMarker (Pattern& pattern, std::int64_t tick)

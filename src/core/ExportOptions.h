@@ -70,7 +70,11 @@ enum class Channels : int
     stereo,
     monoMerged,
     monoLeft,
-    monoRight
+    monoRight,
+    // Issue #289 (round 190sw, a LYNX extra; FL Studio renders stereo only): one file with a channel per device output, as
+    // the inserts' hardware output targets (Mixer › output box) and the Master's own target fill them; WAV, FLAC or AIFF
+    // (core/HardwareOutput.h hardwareExportLayout). Stems stay stereo.
+    hardwareOutputs
 };
 
 struct Options
@@ -214,6 +218,8 @@ bool hasSelection (const Song& song) noexcept;
 // render): from the first Start marker (else bar 1) to the song's end, over every Marker skip's section; Marker pauses
 // and marker loops are not followed. Off: the whole song, { 0, end }
 std::vector<std::pair<std::int64_t, std::int64_t>> exportSpans (const Song& song);
+// (round 190sv) the spans of FL's actions alone, before exportSpans cuts them to the LYNX =START / =END markers (issue #304)
+std::vector<std::pair<std::int64_t, std::int64_t>> exportSpansFlActions (const Song& song);
 
 // Inserts that get sound: a channel goes to them or another insert sends to them (Master excluded). Round 190gh (B7):
 // also the inserts fed only by extra outputs — a hosted multi-output instrument's Connections (as the engine plays
@@ -332,6 +338,9 @@ std::vector<Preset> presetsFromText (const std::string& text);
 // by name.
 std::vector<Preset> withPreset (std::vector<Preset> presets, Preset preset);
 std::vector<Preset> withoutPreset (std::vector<Preset> presets, const std::string& name);
+// Issue #355 (round 190td): the preset named `from` named `to` (cleaned) with its choices; another preset already named
+// `to` is replaced, as Save as replaces it. Unchanged when `from` is not there or `to` is no name.
+std::vector<Preset> withPresetRenamed (std::vector<Preset> presets, const std::string& from, const std::string& to);
 
 // "Same as last time": what the last export was made with and where it went (the full path of the file chosen then,
 // extension included). `file` empty = nothing was exported yet.
@@ -358,7 +367,7 @@ float normalizeGain (float peak) noexcept;
 
 // Mono choices: the result goes to `left` (right is left untouched for stereo).
 void toChannels (float* left, const float* right, int n, Channels mode) noexcept;
-inline int channelCount (Channels mode) noexcept { return mode == Channels::stereo ? 2 : 1; }
+inline int channelCount (Channels mode) noexcept { return mode == Channels::stereo || mode == Channels::hardwareOutputs ? 2 : 1; }
 
 // "m:ss" (or "h:mm:ss") for the total time line.
 std::string formatDuration (double seconds);

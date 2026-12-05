@@ -12,6 +12,7 @@
 
 #include "core/RackOps.h"
 #include "core/RackAutomation.h"
+#include "core/RackGroup.h"
 #include "core/RackZip.h"
 #include "engine/AudioEngine.h"
 #include "ui/TimerWhileShowing.h"
@@ -98,6 +99,11 @@ public:
     void unzip (int row);
     bool zipStripForSnapshot (int row, juce::Rectangle<int>& strip) const; // (the strip a zipped row is in)
     int rowTopForSnapshot (int row) const { return rowY (row); }
+    // round 190ut (issue #390): the centres of a channel's mute switch, pan and volume knobs (--round190uttest)
+    juce::Point<int> muteSwitchForTests (int row) const;
+    juce::Point<int> panKnobForTests (int row) const;
+    juce::Point<int> volumeKnobForTests (int row) const;
+    juce::Rectangle<int> routeBoxForCheck (int row) const { return controlBounds (Area::route, row); } // (round 190tv)
 
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
@@ -139,6 +145,9 @@ public:
     void cutSelected();
     void copySelected();
     void pasteSelected();
+    // issue #366 (round 190tp): Ctrl+V's files copied in the file manager, as new channels (a drop below the channels);
+    // false when LYNX's own clipboard pastes instead (core/OsPaste.h)
+    bool pasteSystemFiles();
     // issue #232 stage 2 (round 190nz, LYNX extra): the selected channels themselves (instrument, plugin state, sample)
     // copied, also for another LYNX SHARE window, and pasted as new channels below the selection
     void copyChannels();
@@ -357,11 +366,16 @@ private:
     void paintZipStrips (juce::Graphics& g);
     int filterGroup = -1;
     static inline ChannelStepsClipboard stepClipboard; // Cut / Copy / Paste (Ctrl+X / C / V, the channel menu)
+    bool pastingFiles = false; // (round 190tp: filesDropped from Ctrl+V, no point)
     static inline Song copiedChannels; // Copy channels (round 190nz: a fragment, core/CrossPaste.h)
     int visibleIndex (int row) const; // the row's place among the shown rows
     int shownCount() const;
     int rowAtY (int y) const;       // row under y (the lane counts as its channel's row)
     int graphRow() const;           // the row the lane belongs to (the primary selection), -1 when hidden
+    // round 190sz (the paint gate): graphRow() read once for the length of a paint (paint() sets it; -2 = not painting).
+    // Every row's y asked for it (the channel list's size, the filter and the zip of the selected row): a playhead column of
+    // Thief's rack spent ~50 k instructions on it with the channel list behind one more pointer (core/CowVector.h)
+    int paintGraphRow = -2;
     juce::Rectangle<int> laneBounds() const;
     juce::Rectangle<int> levelButtonBounds (int tab) const; // tab = FL's lane order (notetools::stepLevel)
     void paintLane (juce::Graphics& g);
@@ -443,6 +457,8 @@ private:
     mutable std::uint64_t instrumentTrackLinksStamp = 0;
     double valueOf (Area area, int row) const;
     void setValue (Area area, int row, double value);
+    // issue #390 (round 190ut): whether a gesture on `row` acts on every selected channel (core/RackGroup.h)
+    bool actsOnSelection (int row, rackgroup::Control control, bool shift) const;
 
     AudioEngine& engine;
     int playheadStep = -1;
@@ -466,6 +482,7 @@ private:
     bool dragSurvivesSwap();
     void endDragState();
     int knobRow = -1;
+    rackgroup::Group knobGroup; // issue #390 (round 190ut, LYNX extras): the other selected channels the knob drag moves
     ui::ValueDrag drag;
     HeldNotes previews;        // Ctrl+click audition and step-click previews: they stop on mouse up
     int openEditorRow = -1;    // the editor opened last by a click on a channel button

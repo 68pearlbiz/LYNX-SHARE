@@ -28,7 +28,7 @@ Dibuat agar tetap ringan dan cepat.
 • Ringan: mesin audio lock-free yang membagi channel dan track mixer ke seluruh core CPU, melewati channel yang tidak aktif, dan melakukan streaming audio panjang langsung dari disk.
 • Lengkap: lebih dari 100 instrumen dan efek bawaan — synth (wavetable, FM, dan model fisik instrumen mallet dari LYNX Model), drum machine, sampler, EQ, compressor, limiter, reverb, delay, koreksi pitch, visualizer, dan banyak lagi — plus modulator (LFO, envelope follower, step sequencer, dan lainnya) untuk knob apa pun.
 • Plugin Anda: mendukung instrumen dan efek VST3, CLAP, dan VST2, masing-masing opsional berjalan di proses sandbox tersendiri sehingga plugin yang crash tidak bisa merusak sesi Anda.
-• Proyekmu: membuka proyek FL Studio (.flp, juga yang di-zip) beserta pattern, not, mixer, otomasi, dan sample; membuka dan menyimpan set Ableton Live 11/12 (.als), termasuk klip Session; membuka dan menyimpan file DAWproject (.dawproject) untuk Bitwig, Studio One, Cubase, dan aplikasi lain; mengekspor .flp kembali ke FL Studio, menyimpan salinan .flm untuk FL Studio Mobile, dan mengekspor file MIDI; mengimpor proyek FL Studio Mobile (.flm, sebagian), GarageBand (.band, sebagian), BandLab (.blx, sebagian), dan file MIDI. LYNX SHARE tidak membuka file .bwproject milik Bitwig sendiri: ekspor DAWproject dari Bitwig.
+• Proyekmu: membuka proyek FL Studio (.flp, juga yang di-zip) beserta pattern, not, mixer, otomasi, dan sample; membuka dan menyimpan set Ableton Live 11/12 (.als), termasuk klip Session; membuka dan menyimpan file DAWproject (.dawproject) untuk Bitwig, Studio One, Cubase, dan aplikasi lain; mengekspor .flp kembali ke FL Studio, menyimpan salinan .flm untuk FL Studio Mobile, dan mengekspor file MIDI; mengimpor proyek FL Studio Mobile (.flm, sebagian), GarageBand (.band, sebagian), BandLab (.blx, sebagian), dan file MIDI. Instrumen DirectWave, SoundFont, GigaStudio (.gig), dan Kontakt yang tidak terproteksi (.nki) terbuka sebagai channel DirectWave, dan file video bisa ditaruh di Playlist lalu diekspor bersama mix-nya. LYNX SHARE tidak membuka file .bwproject milik Bitwig sendiri: ekspor DAWproject dari Bitwig.
 • Modul tracker: file .mod, .xm, .s3m, dan .it terbuka dengan sample, pattern, dan tempo-nya, dan tracker bawaan
 mengedit not-notnya.
 • Susun lebih cepat: jalur Bagian untuk seluruh bagian lagu, clip track dengan not sendiri, sembunyikan atau nonaktifkan track untuk menghemat CPU, pencarian perintah untuk setiap tindakan, dan dua proyek terbuka berdampingan dengan salin dan tempel di antaranya.
@@ -49,16 +49,9 @@ LYNX SHARE masih dalam tahap alfa: mungkin masih ada kekurangan di sana-sini, ja
 
 ## What's new
 
-LYNX SHARE 0.1.32 adalah rilis kualitas. Menyimpan di disk penuh tidak lagi merusak proyek; file .flp hasil ekspor tidak lagi diputar sebagai DC di FL Studio (ekspor ulang file .flp dari 0.1.31, 0.1.31.1 atau 0.1.31.2); ekspor .als tidak lagi membuat Live crash; plugin CLAP yang sinkron tempo kini mengikuti lagu. Semua orang dalam sesi Online sebaiknya memperbarui. Juga: tab Plugin options FL Studio untuk 3x Osc, DX10, Granulizer, dan BeepMap, scroll kontinu, hingga 25 slot mixer, perbaikan untuk masalah yang dilaporkan, dan karya tiga kontributor.
+LYNX SHARE 0.1.33 adalah rilis fitur. Plugin bawaan FL Studio yang membutuhkan data FL Studio sendiri kini berbunyi tanpa FL Studio terpasang, dan efek bawaan mendapat preset pabrik. Baru: trek yang disematkan di Playlist, baris Master dan return, penanda stretch pada klip audio, sampel M4A dan AAC, instrumen SoundFont, .gig, dan Kontakt .nki tanpa proteksi di DirectWave, jendela Save as FL Studio dan sakelar efeknya di setiap kanal Mixer, efek yang diseret dari satu insert ke insert lain, insert yang siap rekam tanpa input, dan editor menu. Menyimpan dan mengubah tempo pada audio yang di-warp tidak lagi membekukan jendela, dan proyek yang berhenti memakai lebih sedikit CPU. Proyek FL Studio yang diimpor memutar otomasinya dengan pewaktuan FL Studio. Proyek pertama yang dibuka setelah pembaruan membangun ulang audio cache-nya sekali. Sesi online kini memberi tahu saat pihak lain memakai 0.1.32, dan membuka jendela Helix tidak lagi menimpa memori. Ekspor dengan EQUO kini terdengar persis seperti pemutaran.
 
-LYNX SHARE 0.1.31: Tracker bawaan yang juga membuka modul tracker (.mod, .xm, .s3m, .it); LYNX Model, model fisik
-marimba, vibraphone, xylophone, glockenspiel, tubular bells, dan kalimba; skrip efek dan instrumen JSFX; kartu
-sambutan yang menyiapkan tata letak yang tepat dan halaman awal dengan proyek terbaru-mu; pencarian yang menemukan
-setiap perintah; dua proyek berdampingan dengan salin dan tempel di antaranya; lajur bagian, lajur akor dengan Smart
-Tempo, dan versi trek; mode tulis otomasi, Capture automation, dan modulator untuk knob apa pun; ekspor .flm untuk FL
-Studio Mobile; perangkat rack Live secara inline dengan Macro Map dan Solo / Cue di Alur kerja peluncuran klip; Redam
-di bawah dan send Echo di Alur kerja sederhana; plugin ARA pada insert mixer; proyek FL Studio yang diputar lebih
-dekat ke FL; dan perbaikan untuk sekitar 30 masalah yang dilaporkan.
+LYNX SHARE 0.1.32 adalah rilis kualitas. Menyimpan di disk penuh tidak lagi merusak proyek; file .flp hasil ekspor tidak lagi diputar sebagai DC di FL Studio (ekspor ulang file .flp dari 0.1.31, 0.1.31.1 atau 0.1.31.2); ekspor .als tidak lagi membuat Live crash; plugin CLAP yang sinkron tempo kini mengikuti lagu. Semua orang dalam sesi Online sebaiknya memperbarui.
 
 ## Features
 

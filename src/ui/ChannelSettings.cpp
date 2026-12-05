@@ -1,4 +1,5 @@
 #include <optional>
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "engine/SafeWrite.h"
 #include "ui/ModRing.h"
 #include "ui/DemoMode.h" // round 190pl
@@ -15,6 +16,8 @@
 #include "ui/FileChoosers.h"
 #include "ui/Icons.h"
 #include "ui/WrapperMenu.h"
+#include "ui/RemoteControl.h"
+#include "core/SlicexInstrument.h"
 #include "ui/LayerEditor.h"
 #include "ui/DanceView.h"
 #include "ui/Controllers164.h"
@@ -57,6 +60,8 @@
 #include "core/SynthParams.h"
 #include "core/BassDrum.h"
 #include "core/FruitKick.h"
+#include "core/LynxDrums.h"
+#include "core/ActivityLight.h"
 #include "core/Toxic.h"
 #include "core/ThreeOsc.h"
 #include "core/BeepMap.h"
@@ -69,6 +74,7 @@
 #include "engine/SampleLibrary.h"
 #include "engine/Text.h"
 #include "core/RackOps.h"
+#include "core/NativeData.h"
 #include "core/NativeEngines.h"
 #include "core/PresetCycle.h"
 #include "core/GeneratorPresets.h"
@@ -82,6 +88,7 @@
 #include "engine/MidiFileIo.h"
 #include "ui/ValueControl.h"
 #include "ui/I18n.h"
+#include "ui/Motion.h"
 #include "ui/PluginSkin.h"
 #include "ui/Theme.h"
 #include "ui/TextCache.h"
@@ -121,7 +128,7 @@ struct ChannelRef
     {
         return { [c] (Song& s) -> ChannelDef* { return c >= 0 && c < (int) s.channels.size() ? &s.channels[(std::size_t) c] : nullptr; }, c };
     }
-    const ChannelDef* get (const AudioEngine& engine) const { return locate ? locate (const_cast<Song&> (engine.getSong())) : nullptr; }
+    const ChannelDef* get (const AudioEngine& engine) const { return locate ? cowRead ([&] { return locate (const_cast<Song&> (engine.getSong())); }) : nullptr; }
     void edit (AudioEngine& engine, std::function<void (ChannelDef&)> change, bool undoable = true) const
     {
         engine.editSong ([l = locate, change = std::move (change)] (Song& s) {
@@ -567,10 +574,11 @@ public:
         slayer = def.instrument == InstrumentKind::slayer;
         fruityDance = def.instrument == InstrumentKind::fruitydance;
         pocketSuperSaw = def.instrument == InstrumentKind::pocketSuperSaw; // round 190by
+        lynxDrum = lynxdrums::isDrum (def.instrument); // round 190sy: LYNX's Kick, Snare, Clap and Hat
         // round 168q: the engines that run FL's own files say so when this computer lacks them
-        engineFilesMissing = ((kepler || keplerExo) && ! keplerDllUsable (def.samplePath))
-                          || (transistorBass && ! transistorBassIsFlm (def) && ! transistorBassDllUsable (def.samplePath)) // (FLM's build needs no file)
-                          || (sawer && sawerReadTable (def.samplePath).empty());
+        engineFilesMissing = false;
+        dataSource = natives::dataSource (def); // round 190rh: LYNX's own data set in place of FL's says so too
+        engineFilesMissing = engineFilesMissing || dataSource == natives::DataSource::missing || dataSource == natives::DataSource::ownForFl;
         sytrus = def.instrument == InstrumentKind::sytrus;
         // DrumSynth Live: the patch on the key selected in FL's editor (raw FL values)
         if (drumsynth)
@@ -763,7 +771,7 @@ public:
             knob->setName (d.name);
             knob->onValueChange = [this, setting, s = knob.get()] {
                 ref.edit (engine, [setting, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    sytrus::setSetting (channelDef.pluginState, setting, v);
+                    sytrus::setSetting (channelDef.pluginState.edit(), setting, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -787,7 +795,7 @@ public:
             knob->setName (k.name);
             knob->onValueChange = [this, index = k.index, s = knob.get()] {
                 ref.edit (engine, [index, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    ogunSetParam (channelDef.pluginState, index, v);
+                    ogunSetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -805,7 +813,7 @@ public:
             knob->setName (k.name);
             knob->onValueChange = [this, index = k.index, s = knob.get()] {
                 ref.edit (engine, [index, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    fruitKickSetParam (channelDef.pluginState, index, v);
+                    fruitKickSetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -830,7 +838,7 @@ public:
             knob->setName (k.name);
             knob->onValueChange = [this, index = k.index, s = knob.get()] {
                 ref.edit (engine, [index, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    dx10SetParam (channelDef.pluginState, index, v);
+                    dx10SetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -854,7 +862,7 @@ public:
             knob->setName (threeOscNames[index]);
             knob->onValueChange = [this, index, s = knob.get()] {
                 ref.edit (engine, [index, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    threeOscSetParam (channelDef.pluginState, index, v);
+                    threeOscSetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -876,7 +884,7 @@ public:
             knob->setName (granulizerNames[index]);
             knob->onValueChange = [this, index, s = knob.get()] {
                 ref.edit (engine, [index, v = (int) s->getValue()] (ChannelDef& channelDef) {
-                    granulizerSetParam (channelDef.pluginState, index, v);
+                    granulizerSetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -894,7 +902,7 @@ public:
             knob->setName (name);
             knob->onValueChange = [this, index, s = knob.get()] {
                 ref.edit (engine, [index, v = (float) s->getValue()] (ChannelDef& channelDef) {
-                    drumaxxSetParam (channelDef.pluginState, index, v);
+                    drumaxxSetParam (channelDef.pluginState.edit(), index, v);
                 });
             };
             addAndMakeVisible (*knob);
@@ -1053,7 +1061,7 @@ public:
                 addModelParam (def, p);
             // Toxic Biohazard without the user's DLL: the drawn wave (0) and the sine (1) only — the built-in waves
             // 2…32 are FL's files
-            if (toxic && ! toxicDllUsable (def.samplePath))
+            if (toxic && ! toxicDllUsable (def.samplePath) && dataSource != natives::DataSource::own && dataSource != natives::DataSource::ownForFl)
                 for (auto& k : knobs)
                     if (k->getName().endsWith (" wave"))
                         k->setRange (0.0, 1.0, 1.0);
@@ -1195,6 +1203,10 @@ public:
             // round 126: the page's own style (FL Keys hardware, BooBass vivid, the synths neon); round 170j: a plugin
             // with its own art (Sakura, Toxic Biohazard, Sytrus, 3x Osc) is Themed
             pageStyle = flKeys ? skin::Style::hardware : boobass || transistorBass ? skin::Style::vivid : skin::Style::neon;
+            // round 190sy (coordinator review): LYNX's own drums are drawn in LYNX's own look: the default Glow kit's knobs
+            // on a neutral dark panel (panelAccent / panelStyle), red only on the value arcs and the lit hit pad
+            if (lynxDrum)
+                pageStyle = skin::Style::glow;
             pageArt = skin::artForInstrument (def.instrument);
             if (pageArt != skin::Art::none)
             {
@@ -1247,6 +1259,7 @@ public:
     ~ModelPanel() override
     {
         stopTimer();
+        releaseHit(); // (a window closed while the hit pad is held)
         engine.removeChangeListener (this);
     }
 
@@ -1341,7 +1354,10 @@ public:
     void timerCallback() override
     {
         if (isShowing())
+        {
             showAutomation();
+            updateHitLight();
+        }
         if (transistorBass && ref.index >= 0 && ++programTicks >= 3) // (10 times a second, as before)
         {
             programTicks = 0;
@@ -1363,7 +1379,7 @@ public:
         if (selected < 0 || ! prog || prog->program == selected)
             return;
         auto next = c->pluginState;
-        if (! transistorBassSelectProgram (next, selected))
+        if (! transistorBassSelectProgram (next.edit(), selected))
             return;
         ref.edit (engine, [next = std::move (next)] (ChannelDef& d) { d.pluginState = next; }, false);
         syncKnobs (true);
@@ -1641,6 +1657,15 @@ public:
     // round 170j: the page draws its own art right now (Settings may force another style)
     bool themedNow() const { return pageArt != skin::Art::none && skin::resolve (pageStyle, pageArt) == skin::Style::themed; }
     juce::Colour pageAccent() const { return themedNow() ? skin::artAccent (pageArt) : accent; }
+    // the panel's own tint (canvas, sections): the page's accent, or for LYNX's drums a neutral grey, so the red is the
+    // accent of the values only (round 190sy)
+    juce::Colour panelAccent() const { return lynxDrum ? juce::Colour (0xff5b606b) : pageAccent(); }
+    // the style the panel (sections, captions) is drawn in: the page's, but LYNX's drums keep Neon's flat sections in
+    // the neutral grey (Glow's gradient sections cost +50 % a page paint; their knobs stay Glow's), round 190sy
+    skin::Style panelStyle() const
+    {
+        return lynxDrum ? skin::Style::neon : pageStyle;
+    }
 
     // where the art's moving part lives: next to the plugin's big name (Toxic's trefoil, Sytrus's figure, 3x Osc's
     // scope); Sakura's petals fall in the band of the branch, above the first row of sections (a small area to repaint)
@@ -1675,7 +1700,7 @@ public:
     void paintLayout (juce::Graphics& g)
     {
         using namespace theme;
-        const skin::StyleScope styleScope (skin::resolve (pageStyle, pageArt), pageArt);
+        const skin::StyleScope styleScope (skin::resolve (panelStyle(), pageArt), pageArt);
         const auto accent = pageAccent(); // (the art's own light when Themed)
         const auto f = layoutFactor();
         const auto* found = ref.get (engine);
@@ -1687,7 +1712,7 @@ public:
                 return;
             g.setColour (dimmed ? colour::textDisabled : colour::textSecondary);
             g.setFont (font (juce::jmax (8.0f, 9.5f * f), true));
-            g.drawFittedText (caps (tr (text)), r.toNearestInt(), j, 1, 0.7f);
+            g.drawFittedText (caps (tr (text)), r.toNearestInt(), j, 1, 1.0f);
         };
 
         for (const auto& item : layout->items)
@@ -1713,7 +1738,7 @@ public:
                             skin::button (g, cell, o == page, false, accent, radius::sm * f);
                             g.setColour (o == page ? colour::onAccent : colour::textSecondary);
                             g.setFont (font (juce::jmax (8.0f, juce::jmin (11.0f * f, cell.getHeight() * 0.62f)), true));
-                            g.drawFittedText (tr (labels[(std::size_t) o]), cell.reduced (2.0f * f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                            g.drawFittedText (tr (labels[(std::size_t) o]), cell.reduced (2.0f * f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                         }
                     }
                     else if (k != nullptr)
@@ -1726,7 +1751,7 @@ public:
                             skin::button (g, cell, o == chosen, false, accent, radius::sm * f);
                             g.setColour (o == chosen ? colour::onAccent : colour::textSecondary);
                             g.setFont (font (juce::jmax (8.0f, juce::jmin (11.0f * f, cell.getHeight() * 0.62f)), true));
-                            g.drawFittedText (tr (labels[(std::size_t) o]), cell.reduced (2.0f * f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+                            g.drawFittedText (tr (labels[(std::size_t) o]), cell.reduced (2.0f * f, 0.0f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                         }
                     }
                     break;
@@ -1742,7 +1767,7 @@ public:
                         g.setColour (colour::textPrimary);
                         g.setFont (font (juce::jmax (8.0f, juce::jmin (11.0f * f, box.getHeight() * 0.62f)), true));
                         const auto text = juce::isPositiveAndBelow (chosen, (int) labels.size()) ? tr (labels[(std::size_t) chosen]) : juce::String();
-                        g.drawFittedText (text, box.reduced (4.0f * f, 0.0f).withTrimmedRight (10.0f * f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
+                        g.drawFittedText (text, box.reduced (4.0f * f, 0.0f).withTrimmedRight (10.0f * f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
                         g.setColour (colour::textSecondary);
                         g.drawText (juce::String::fromUTF8 ("\xe2\x96\xbe"), box.withTrimmedLeft (box.getWidth() - 12.0f * f), juce::Justification::centred, false);
                     }
@@ -1754,13 +1779,13 @@ public:
                         g.setColour (colour::textPrimary);
                         g.setFont (font (juce::jmax (8.0f, juce::jmin (11.0f * f, r.getHeight() * 0.7f)), true));
                         g.drawFittedText (k->getTextFromValue (k->getValue()), r.reduced (3.0f * f, 0.0f).toNearestInt(),
-                                          (item.style & plugui::alignLeft) != 0 ? juce::Justification::centredLeft : juce::Justification::centred, 1, 0.6f);
+                                          (item.style & plugui::alignLeft) != 0 ? juce::Justification::centredLeft : juce::Justification::centred, 1, 1.0f);
                     }
                     break;
                 case plugui::Item::section:
-                    skin::section (g, r, radius::lg * f, (item.style & plugui::raised) != 0, accent);
+                    skin::section (g, r, radius::lg * f, (item.style & plugui::raised) != 0, panelAccent());
                     if (item.label != nullptr && (item.style & plugui::boxed) == 0)
-                        skin::sectionTitle (g, r.withHeight (16.0f * f).translated (0.0f, 1.0f * f), caps (tr (item.label)), accent, juce::jmax (8.0f, 10.0f * f));
+                        skin::sectionTitle (g, r.withHeight (16.0f * f).translated (0.0f, 1.0f * f), caps (tr (item.label)), panelAccent(), juce::jmax (8.0f, 10.0f * f));
                     break;
                 case plugui::Item::label:
                     if (item.label != nullptr && juce::String (item.label).length() <= 2 && dimmed) // big dim numbers (3x Osc rows)
@@ -1774,7 +1799,7 @@ public:
                         g.setColour (themedNow() ? accent.interpolatedWith (juce::Colours::white, 0.55f) : colour::textSecondary);
                         g.setFont (font (r.getHeight() * 0.6f, true));
                         g.drawFittedText (item.label, r.toNearestInt(),
-                                          (item.style & plugui::alignLeft) != 0 ? juce::Justification::centredLeft : juce::Justification::centredRight, 1, 0.8f);
+                                          (item.style & plugui::alignLeft) != 0 ? juce::Justification::centredLeft : juce::Justification::centredRight, 1, 1.0f);
                     }
                     else
                         caption (item.label, r, dimmed, (item.style & plugui::alignLeft) != 0 ? juce::Justification::centredLeft : juce::Justification::centred);
@@ -1801,7 +1826,7 @@ public:
                             if (item.columns > 0)
                                 drawShape (g, cell.reduced (cell.getWidth() * 0.22f, cell.getHeight() * 0.3f), labels[(std::size_t) o]);
                             else
-                                g.drawFittedText (tr (labels[(std::size_t) o]), cell.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                                g.drawFittedText (tr (labels[(std::size_t) o]), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                         }
                     }
                     break;
@@ -1854,7 +1879,7 @@ public:
                                         : transistorBass && juce::String (item.param) == "Program" ? juce::String (noteNames[((whole % 12) + 12) % 12]) + juce::String (whole / 12)
                                         : transistorBass && (juce::String (item.param) == "Sequence number" || juce::String (item.param) == "Patch number") ? juce::String (whole + 1)
                                                                                        : juce::String (whole);
-                        g.drawFittedText (text, box.withTrimmedRight (8.0f * f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                        g.drawFittedText (text, box.withTrimmedRight (8.0f * f).toNearestInt(), juce::Justification::centred, 1, 1.0f);
                         g.setColour (colour::textSecondary);
                         g.drawText (juce::String::fromUTF8 ("\xe2\x96\xb4"), box.withTrimmedLeft (box.getWidth() - 10.0f * f).withHeight (box.getHeight() * 0.5f), juce::Justification::centred, false);
                         g.drawText (juce::String::fromUTF8 ("\xe2\x96\xbe"), box.withTrimmedLeft (box.getWidth() - 10.0f * f).withTrimmedTop (box.getHeight() * 0.5f), juce::Justification::centred, false);
@@ -1864,6 +1889,8 @@ public:
                     skin::well (g, r, radius::md * f);
                     // round 168q: BeepMap's bitmap, its file row, the Granulizer's sample and grains, Transistor Bass's
                     // program and sequence
+                    if (juce::String (item.display) == "drumhit") // round 190sy
+                        paintDrumHit (g, r, f);
                     if (juce::String (item.display) == "beepmapimage")
                         paintBeepMapImage (g, r.reduced (3.0f * f));
                     if (juce::String (item.display) == "beepmapfile")
@@ -1911,7 +1938,7 @@ public:
                         {
                             g.setColour (colour::textSecondary);
                             g.setFont (font (juce::jmax (8.0f, 9.5f * f)));
-                            g.drawFittedText (tr ("Needs FL Studio's files"), inner.toNearestInt(), juce::Justification::centred, 2, 0.7f);
+                            g.drawFittedText (tr ("Needs FL Studio's files"), inner.toNearestInt(), juce::Justification::centred, 2, 1.0f);
                         }
                         else
                         {
@@ -1991,7 +2018,7 @@ public:
                         g.setFont (font (juce::jmax (8.0f, 9.5f * f)));
                         const auto text = def.samplePath.empty() ? tr ("Needs FL Studio's files")
                                                                  : juce::File (juce::String::fromUTF8 (def.samplePath.c_str())).getFileName();
-                        g.drawFittedText (text, r.reduced (6.0f * f).toNearestInt(), juce::Justification::centred, 3, 0.7f);
+                        g.drawFittedText (text, r.reduced (6.0f * f).toNearestInt(), juce::Justification::centred, 3, 1.0f);
                     }
                     if (juce::String (item.display) == "flkeysname")
                         if (const auto st = flkeys::parseState (def.pluginState))
@@ -1999,7 +2026,7 @@ public:
                             g.setColour (colour::textPrimary);
                             g.setFont (font (juce::jmax (9.0f, 11.0f * f)));
                             g.drawFittedText (juce::String::fromUTF8 (st->wavetable.c_str()), r.reduced (6.0f * f, 0.0f).toNearestInt(),
-                                              juce::Justification::centredLeft, 1, 0.8f);
+                                              juce::Justification::centredLeft, 1, 1.0f);
                         }
                     break;
                 default:
@@ -2026,7 +2053,7 @@ public:
         auto text = [&] (const juce::String& t, juce::Colour c, juce::Justification j = juce::Justification::centred) {
             g.setColour (c);
             g.setFont (font (juce::jmax (8.0f, juce::jmin (12.0f * f, r.getHeight() * 0.62f))));
-            g.drawFittedText (t, r.reduced (4.0f * f, 1.0f).toNearestInt(), j, 1, 0.7f);
+            g.drawFittedText (t, r.reduced (4.0f * f, 1.0f).toNearestInt(), j, 1, 1.0f);
         };
         if (id == "drumaxxkit")
         {
@@ -2042,7 +2069,7 @@ public:
             g.setColour (pad == drumPart ? colour::onAccent : colour::textSecondary);
             g.setFont (font (juce::jmax (8.0f, 10.0f * f), true));
             g.drawFittedText (juce::String (pad + 1) + "\n" + (key >= 0 && key < 128 ? keyName (key) : juce::String()), r.toNearestInt(),
-                              juce::Justification::centred, 2, 0.7f);
+                              juce::Justification::centred, 2, 1.0f);
         }
         else if (id == "drumaxxpadname")
         {
@@ -2100,6 +2127,15 @@ public:
         if (drumaxx && (id == "drumaxxpad" || id == "drumaxxpadname"))
         {
             selectPart (item.steps);
+            return true;
+        }
+        if (lynxDrum && id == "drumhit") // round 190sy: the hit pad plays the drum (heard and recorded as a played note)
+        {
+            if (ref.index >= 0 && ! hitHeld)
+            {
+                engine.sendGuiNote (ref.index, 60, 100.0f / 127.0f, true);
+                hitHeld = true;
+            }
             return true;
         }
         if (drumsynth && id == "dslkeys")
@@ -2195,6 +2231,49 @@ public:
     {
         xyItem = nullptr;
         stepperDrag = nullptr;
+        releaseHit();
+    }
+
+    // round 190sy: the note of the hit pad ends with the click (a drum plays its decay anyway)
+    void releaseHit()
+    {
+        if (! hitHeld)
+            return;
+        hitHeld = false;
+        if (ref.index >= 0)
+            engine.sendGuiNote (ref.index, 60, 0.0f, false);
+    }
+
+    // round 190sy: the hit pad's light follows the channel's hits (the Channel rack's activity light: song, pattern,
+    // keyboard, MIDI and the pad itself); only the pad repaints, and only when its shade changes
+    void updateHitLight()
+    {
+        if (! lynxDrum || ref.index < 0 || layout == nullptr)
+            return;
+        const auto before = activity::shade (hitLight.level);
+        const auto keys = engine.soundingKeys (ref.index);
+        activity::step (hitLight, engine.noteStrikes (ref.index), (keys[0] | keys[1]) != 0, ui::motion::enabled());
+        if (activity::shade (hitLight.level) != before)
+            for (const auto& item : layout->items)
+                if (item.type == plugui::Item::display && item.display != nullptr && juce::String (item.display) == "drumhit")
+                    repaint (layoutRect (item).expanded (2.0f).toNearestInt());
+    }
+
+    void paintDrumHit (juce::Graphics& g, juce::Rectangle<float> r, float f)
+    {
+        const auto pad = r.reduced (4.0f * f);
+        const auto lit = juce::jlimit (0.0f, 1.0f, hitLight.level);
+        g.setColour (theme::colour::bg3.interpolatedWith (theme::colour::accent, 0.85f * lit));
+        g.fillRoundedRectangle (pad, theme::radius::sm * f);
+        g.setColour (lit > 0.0f ? theme::colour::accent.brighter (0.3f * lit) : theme::colour::border);
+        g.drawRoundedRectangle (pad, theme::radius::sm * f, juce::jmax (1.0f, f));
+        // a play mark in the middle (the pad plays the drum)
+        const auto c = pad.getCentre();
+        const auto h = juce::jmin (pad.getWidth(), pad.getHeight()) * 0.28f;
+        juce::Path mark;
+        mark.addTriangle (c.x - h * 0.45f, c.y - h * 0.55f, c.x - h * 0.45f, c.y + h * 0.55f, c.x + h * 0.6f, c.y);
+        g.setColour (lit > 0.4f ? theme::colour::onAccent : theme::colour::textSecondary);
+        g.fillPath (mark);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -2318,12 +2397,12 @@ public:
         if (layout != nullptr) // a plugin page in FL's arrangement: the plugin skin's canvas (round 170j: the art's when Themed)
         {
             const skin::StyleScope styleScope (themedNow() ? skin::Style::themed : skin::style(), pageArt);
-            skin::canvas (g, getLocalBounds().toFloat(), pageAccent());
+            skin::canvas (g, getLocalBounds().toFloat(), panelAccent());
         }
         g.setColour (theme::colour::textPrimary);
         g.setFont (theme::font (layout != nullptr ? theme::type::body : theme::type::title));
         if (! engineFilesMissing && layout == nullptr) // (round 190in, FW-6: a designed page shows it as its tooltip)
-            g.drawFittedText (shownDescription(), descriptionArea(), juce::Justification::centredLeft, layout != nullptr ? 1 : 2, 0.8f);
+            g.drawFittedText (shownDescription(), descriptionArea(), juce::Justification::centredLeft, layout != nullptr ? 1 : 2, 1.0f);
         if (engineFilesMissing) // round 168q: an engine that runs FL's own DLL / data file, which this computer lacks
         {
             const auto band = juce::Rectangle<float> (8.0f, 5.0f, (float) getWidth() - 16.0f, 22.0f);
@@ -2331,8 +2410,10 @@ public:
             g.fillRoundedRectangle (band, 4.0f);
             g.setColour (theme::colour::textPrimary);
             g.setFont (theme::font (theme::type::small));
-            g.drawFittedText (tr ("Needs FL Studio's files: the engine file was not found, so the channel stays silent (its settings are kept)."),
-                              band.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText (dataSource == natives::DataSource::ownForFl
+                                  ? tr ("FL Studio's data for this plugin is not on this computer: LYNX SHARE's own set plays instead, so it may sound different (the project is not changed).")
+                                  : tr ("Needs FL Studio's files: the engine file was not found, so the channel stays silent (its settings are kept)."),
+                              band.reduced (6.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
         }
         if (layout != nullptr)
         {
@@ -2349,6 +2430,10 @@ public:
     {
         if (plugui::hostedElsewhere)
             return juce::String::fromUTF8 (hostedName.c_str());
+        if (dataSource == natives::DataSource::own || dataSource == natives::DataSource::ownForFl) // (round 190rh)
+            if (const auto* def = ref.get (engine))
+                if (const auto* e = natives::instrumentEngine (def->instrument))
+                    return tr ("{0} — FL's engine on LYNX SHARE's own data set", { juce::String::fromUTF8 (e->name) });
         return drumsynth ? tr ("DrumSynth Live — FL's engine, patch on key {0}", { juce::String (editorKey) })
                                + (wavesFound ? tr (" (next hit; recorded waves from your FL installation)")
                                              : tr (" (next hit; recorded waves not found: silent)"))
@@ -2380,6 +2465,7 @@ public:
                : slayer ? tr ("FL Slayer — FL's engine with its effects, amp and cabinet (picks read from your FL installation; new settings restart the voices)")
                : sytrus ? tr ("Sytrus — FL's engine, main settings (operators, filters and effects keep the saved patch)")
                : pocketSuperSaw ? tr ("Pocket SuperSaw — LYNX's engine for FL Studio Mobile's SuperSaw")
+               : lynxDrum ? tr ("{0} — LYNX's drum synth (new settings apply to the sounding hit too)", { tr (lynxdrums::drumName (instrumentKind)) })
                : fruityDance ? tr ("Fruity Dance — a visual plugin: it makes no sound, the channel keeps its settings")
                : boobass ? tr ("BooBass — FL's engine, its sound read from your FL installation (knobs: 3-band EQ)")
                : sakura ? tr ("Sakura — physical strings (FL's engine; new parameters apply to the next note)")
@@ -2406,7 +2492,7 @@ public:
                 if (item.type == plugui::Item::display && juce::String (item.display).startsWith ("tbseqmidi")
                     && layoutRect (item).contains (getMouseXYRelative().toFloat()))
                     return juce::String (item.display) == "tbseqmidicopy"
-                               ? tr ("Copies the sequence as notes, with its gate lengths, slides and accents: Ctrl+V pastes them in the Piano roll")
+                               ? trKeys ("Copies the sequence as notes, with its gate lengths, slides and accents: {0} pastes them in the Piano roll", { ui::keytext::action ("pianoRoll.paste") })
                                : tr ("Saves the sequence as a MIDI file, with its gate lengths, slides and accents");
         const auto full = description();
         if (layout != nullptr && ! engineFilesMissing) // round 190in (FW-6): the line left the page; the page says it
@@ -2547,12 +2633,12 @@ private:
             skin::button (g, cell, false, false, accent, radius::sm * f);
             g.setColour (colour::textPrimary);
             g.setFont (font (juce::jmax (8.0f, juce::jmin (11.0f * f, cell.getHeight() * 0.5f)), true));
-            g.drawFittedText (caps[i], cell.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.drawFittedText (caps[i], cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         }
         g.setColour (colour::textSecondary);
         g.setFont (font (juce::jmax (8.0f, 10.0f * f)));
         const auto text = pic ? tr ("{0} × {1} pixels", { juce::String (pic->width), juce::String (pic->height) }) : tr ("No bitmap");
-        g.drawFittedText (text, row.reduced (4.0f * f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 0.7f);
+        g.drawFittedText (text, row.reduced (4.0f * f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 2, 1.0f);
     }
 
     // which button of the BeepMap file row is under `p` (0 open, 1 paste, −1 none)
@@ -2615,7 +2701,7 @@ private:
         {
             g.setColour (colour::textSecondary);
             g.setFont (font (juce::jmax (9.0f, 11.0f * f)));
-            g.drawFittedText (tr ("Drop a sample here (or on the channel button)"), r.toNearestInt(), juce::Justification::centred, 2, 0.7f);
+            g.drawFittedText (tr ("Drop a sample here (or on the channel button)"), r.toNearestInt(), juce::Justification::centred, 2, 1.0f);
             return;
         }
         if (path != granulizerPeaksPath)
@@ -2656,7 +2742,7 @@ private:
         g.setColour (colour::textSecondary);
         g.setFont (font (juce::jmax (8.0f, 9.5f * f)));
         g.drawFittedText (juce::File (juce::String::fromUTF8 (path.c_str())).getFileName(), r.removeFromTop (14.0f * f).toNearestInt(),
-                          juce::Justification::topLeft, 1, 0.8f);
+                          juce::Justification::topLeft, 1, 1.0f);
     }
 
     // Granulizer: one grain's envelope (attack, hold, release) and the next grain's start, from the knobs
@@ -2697,7 +2783,7 @@ private:
         const auto text = tr ("Program {0}", { juce::String (prog->program + 1) }) + "   "
                         + (prog->sequencer ? tr ("sequencer on") : tr ("sequencer off"))
                         + (prog->transpose != 0 ? "   " + tr ("transpose {0}", { juce::String (prog->transpose) }) : juce::String());
-        g.drawFittedText (text, r.reduced (6.0f * f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText (text, r.reduced (6.0f * f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 1.0f);
     }
 
     // FL's program row (round 190mc, discussion #202; TSynthEditorForm): the sequence's and the patch's names (a click
@@ -2717,7 +2803,7 @@ private:
             const auto& name = patch ? bank->patches[(std::size_t) bank->patch] : bank->sequences[(std::size_t) bank->sequence];
             g.setColour (name.empty() ? colour::textDisabled : colour::textPrimary);
             g.drawFittedText (name.empty() ? tr ("(no name)") : juce::String::fromUTF8 (name.c_str()), r.reduced (5.0f * f, 0.0f).withTrimmedRight (10.0f * f).toNearestInt(),
-                              juce::Justification::centredLeft, 1, 0.8f);
+                              juce::Justification::centredLeft, 1, 1.0f);
             // FL's share glyph at the field's right end (three linked dots: "used by other programs" sits next to it)
             const auto c = juce::Point<float> (r.getRight() - 7.0f * f, r.getCentreY());
             const juce::Point<float> dots[] { { c.x - 2.5f * f, c.y }, { c.x + 2.5f * f, c.y - 3.5f * f }, { c.x + 2.5f * f, c.y + 3.5f * f } };
@@ -2743,7 +2829,7 @@ private:
                 skin::button (g, cell, i == 1 && bank->edited, false, accent, radius::sm * f);
                 g.setColour (colour::textPrimary);
                 g.setFont (font (juce::jmax (8.0f, 10.0f * f), true));
-                g.drawFittedText ((i == 0 ? tr ("Read") : tr ("Write")).toUpperCase(), cell.toNearestInt(), juce::Justification::centred, 1, 0.6f); // (FL: READ / WRITE)
+                g.drawFittedText ((i == 0 ? tr ("Read") : tr ("Write")).toUpperCase(), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f); // (FL: READ / WRITE)
             }
         }
     }
@@ -2779,7 +2865,7 @@ private:
         {
             const auto read = transistorBassRowButton (r, 0).contains (e.position);
             auto next = c->pluginState;
-            if (! (read ? transistorBassReadPatch (next) : transistorBassWritePatch (next)) || next == c->pluginState)
+            if (! (read ? transistorBassReadPatch (next.edit()) : transistorBassWritePatch (next.edit())) || next == c->pluginState)
                 return;
             ref.edit (engine, [next = std::move (next)] (ChannelDef& d) { d.pluginState = next; });
             syncKnobs (true);
@@ -2841,7 +2927,7 @@ private:
             if (ch == nullptr)
                 return;
             auto next = ch->pluginState;
-            if (! transistorBassRename (next, patch, index, box->getTextEditorContents ("name").toStdString()) || next == ch->pluginState)
+            if (! transistorBassRename (next.edit(), patch, index, box->getTextEditorContents ("name").toStdString()) || next == ch->pluginState)
                 return;
             safe->ref.edit (safe->engine, [next = std::move (next)] (ChannelDef& d) { d.pluginState = next; });
             safe->repaint();
@@ -2885,7 +2971,7 @@ private:
             skin::button (g, cell, false, false, accent, radius::sm * f);
             g.setColour (colour::textPrimary);
             g.setFont (font (juce::jmax (8.0f, juce::jmin (10.0f * f, cell.getHeight() * 0.45f)), true));
-            g.drawFittedText (caps[i], cell.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.drawFittedText (caps[i], cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         }
     }
 
@@ -2907,7 +2993,7 @@ private:
         skin::button (g, cell, false, false, accent, radius::sm * f);
         g.setColour (colour::textPrimary);
         g.setFont (font (juce::jmax (8.0f, juce::jmin (10.0f * f, cell.getHeight() * 0.5f)), true));
-        g.drawFittedText (which == "tbseqmidicopy" ? tr ("Copy as MIDI") : tr ("Export MIDI..."), cell.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        g.drawFittedText (which == "tbseqmidicopy" ? tr ("Copy as MIDI") : tr ("Export MIDI..."), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
     }
 
     std::vector<Note> transistorBassNotes() const
@@ -2928,7 +3014,7 @@ private:
         midiclipboard::put (MidiFileIo::writeNotes (engine.getSong(), notes, c != nullptr ? c->name : std::string()));
         const auto count = (int) notes.size();
         PianoRollComponent::setNoteClipboard (std::move (notes));
-        ui::postHint ({ tr ("Copied {0} notes of the sequence: Ctrl+V pastes them in the Piano roll", { juce::String (count) }) }, 2500);
+        ui::postHint ({ trKeys ("Copied {0} notes of the sequence: {1} pastes them in the Piano roll", { juce::String (count), ui::keytext::action ("pianoRoll.paste") }) }, 2500);
     }
 
     void transistorBassExportMidi()
@@ -2964,7 +3050,7 @@ private:
         if (c == nullptr)
             return;
         auto next = c->pluginState;
-        if (! (button == 0 ? transistorBassClearSequence (next) : transistorBassShiftSequence (next, button == 1 ? 1 : -1)))
+        if (! (button == 0 ? transistorBassClearSequence (next.edit()) : transistorBassShiftSequence (next.edit(), button == 1 ? 1 : -1)))
             return;
         ref.edit (engine, [next = std::move (next)] (ChannelDef& d) { d.pluginState = next; });
         syncKnobs();
@@ -3016,7 +3102,7 @@ private:
                                   "Step = start point in 16th notes (song time); Transient = start at the slice of the key"));
         granKeyTo.onChange = [this] {
             const auto v = granKeyTo.getSelectedId() - 1;
-            ref.edit (engine, [v] (ChannelDef& d) { granulizerSetMode (d.pluginState, 1, v); });
+            ref.edit (engine, [v] (ChannelDef& d) { granulizerSetMode (d.pluginState.edit(), 1, v); });
             if (v == 3 && granTransients.getSelectedId() == 1) // as FL: transient keys switch slice detection on
                 granTransients.setSelectedId (3, juce::dontSendNotification);
         };
@@ -3031,7 +3117,7 @@ private:
                                        "slice's first grain holds"));
         granTransients.onChange = [this] {
             const auto v = granTransients.getSelectedId() - 1;
-            ref.edit (engine, [v] (ChannelDef& d) { granulizerSetMode (d.pluginState, 0, v); });
+            ref.edit (engine, [v] (ChannelDef& d) { granulizerSetMode (d.pluginState.edit(), 0, v); });
         };
         addAndMakeVisible (granTransients);
         granTempoLocked.setButtonText (tr ("Tempo locked"));
@@ -3041,7 +3127,7 @@ private:
                                         "locked"));
         granTempoLocked.onClick = [this] {
             const auto on = granTempoLocked.getToggleState();
-            ref.edit (engine, [on] (ChannelDef& d) { granulizerSetMode (d.pluginState, 2, on ? 1 : 0); });
+            ref.edit (engine, [on] (ChannelDef& d) { granulizerSetMode (d.pluginState.edit(), 2, on ? 1 : 0); });
         };
         addAndMakeVisible (granTempoLocked);
         label (granBeatsLabel, tr ("Beats (0 = the sample's own)"));
@@ -3072,8 +3158,9 @@ private:
     std::unique_ptr<skin::ArtLayer> artLayer;      // the art's moving part (petals, a glowing trefoil...)
     bool sakura = true, boobass = false, drumsynth = false, harmless = false, harmor = false, gms = false, morphine = false, ogun = false, autogun = false, transistorBass = false, transistorBassMobile = false, miniSynth = false, dx10 = false, kepler = false, keplerExo = false, poizone = false,
          fruitkick = false, bassdrum = false, toxic = false, threeOsc = false, simSynth = false, wasp = false, plucked = false, beepMap = false,
-         sawer = false, flKeys = false, granulizer = false, drumaxx = false, slayer = false, fruityDance = false, pocketSuperSaw = false, sytrus = false, wavesFound = false,
+         sawer = false, flKeys = false, granulizer = false, drumaxx = false, slayer = false, fruityDance = false, pocketSuperSaw = false, lynxDrum = false, sytrus = false, wavesFound = false,
          engineFilesMissing = false;
+    natives::DataSource dataSource = natives::DataSource::notNeeded;
     int editorKey = 60;
     int drumPart = 0; // round 168p: the Drumaxx pad / DrumSynth Live key the per-part knobs edit
     std::vector<std::pair<juce::Slider*, const drumcontrols::Control*>> partKnobs;
@@ -3088,6 +3175,8 @@ private:
     plugui::Layout hostedLayout;
     std::string hostedName;
     const modelparams::Table* modelTable = nullptr; // the engine's listed parameters (round 168n)
+    activity::Light hitLight; // round 190sy: the drum's hit pad (its light) and a click's held note
+    bool hitHeld = false;
     InstrumentKind instrumentKind = InstrumentKind::synth;
     const plugui::LayoutItem* stepperDrag = nullptr; // (round 169h)
     float stepperDragY = 0.0f;
@@ -3478,6 +3567,7 @@ public:
         // ---- Time stretching (form StretchPanel) ----
         knob (stretchPitchKnob, stretchPitchLabel, TR_NOOP ("Pitch"), TR_NOOP ("Pitch shift"), -1200.0, 1200.0, 1.0, 0.0);
         stretchPitchKnob.textFromValueFunction = [] (double v) { return tr ("{0} cents", { (v > 0.5 ? "+" : "") + juce::String (juce::roundToInt (v)) }); };
+        stretchPitchKnob.onDragEnd = [this] { apply (&stretchPitchRelease); }; // (round 190ud: FL's StretchTimeWheelRelease)
         knob (mulKnob, mulLabel, TR_NOOP ("Mul"), TR_NOOP ("Time stretch (multiplicator)"), -20000.0, 20000.0, 1.0, 0.0);
         // (live check 190ew SMP-5: FL's hint reads "105.70%")
         mulKnob.textFromValueFunction = [] (double v) { return juce::String (samplerpage::mulText ((int) v)); };
@@ -4073,7 +4163,7 @@ private:
         const auto* c = current();
         const juce::File now (c != nullptr ? juce::String::fromUTF8 (c->samplePath.c_str()) : juce::String());
         sampleChooser = lynx::ui::makeFileChooser (tr ("Load sample file..."), now.existsAsFile() ? now : juce::File(),
-                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac");
         lynx::ui::launchChooser (sampleChooser, juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                                  [safe = juce::Component::SafePointer<SettingsPanel> (this)] (const juce::FileChooser& fc) {
                                      if (safe != nullptr && fc.getResult() != juce::File())
@@ -4146,13 +4236,23 @@ private:
             const auto text = tr (e.text) + (juce::String (e.shortcut).isNotEmpty() ? "\t" + juce::String (e.shortcut) : juce::String());
             auto safe = juce::Component::SafePointer<SettingsPanel> (this);
             if (key == "Reload")
-                menu.addItem (text, file.existsAsFile(), false, [safe, file] {
+                menu.addItem (text, file.existsAsFile(), false, [safe, path = juce::String::fromUTF8 (c->samplePath.c_str())] {
                     if (safe == nullptr)
                         return;
-                    // (the file may have changed on disk: the library reads it again)
-                    safe->engine.getSampleLibrary().forget (file.getFullPathName());
-                    safe->ref.edit (safe->engine, [path = file.getFullPathName().toStdString()] (ChannelDef& d) { d.samplePath = path; });
+                    // round 190tm (QUEUE 0.1.33 item 91): FL 2026's Reload reads the file from disk again and keeps the channel's
+                    // settings (live check 12-01: a WAV changed on disk, Reload, the new audio with Reverse and the knobs as
+                    // they were). Forgetting the library's copy was not enough: the rack build kept the sampler instrument (its
+                    // path unchanged) and with it the old audio. Round 190tg's reloadSampleEverywhere makes every channel that
+                    // plays the file a new instrument in the next rack build (glitch-free, like any rack change). LYNX keeps
+                    // one copy per file, so the other channels on the same file (FL: each channel keeps its own copy until its
+                    // own Reload) take the new audio too: what plays, exports and draws stays one and the same.
+                    bool araKept = false;
+                    safe->engine.getSampleLibrary().forget (path);
+                    safe->engine.reloadSampleEverywhere (path, araKept);
+                    if (auto* waves = ui::WaveformCache::getInstanceWithoutCreating())
+                        waves->forget (path); // (the Playlist's audio clips and the page draw the new waveform)
                     safe->refresh();
+                    safe->repaint();
                 });
             else if (key == "Save as...")
                 menu.addItem (text, has, false, [safe] { if (safe != nullptr) safe->saveSampleAs(); });
@@ -4496,7 +4596,10 @@ private:
                 cutOn = cutChanged = true;
         }
         else if (changed == &pingPong) p.pingPong = on (changed);
-        else if (changed == &stretchPitchKnob) samplerpage::turnStretchPitch (s, juce::roundToInt (value (changed)));
+        else if (changed == &stretchPitchKnob) // (round 190ud: FL switches Resample to Auto when the drag ends)
+            samplerpage::turnStretchPitch (s, juce::roundToInt (value (changed)), ! stretchPitchKnob.isMouseButtonDown());
+        else if (changed == &stretchPitchRelease)
+            samplerpage::releaseStretchPitch (s);
         else if (changed == &mulKnob)
         {
             const auto sample = sampleOf (*c);
@@ -4677,6 +4780,7 @@ private:
     std::int64_t shownFrames = 0;
     // Time stretching
     MenuSlider stretchPitchKnob, mulKnob, stretch;
+    juce::Component stretchPitchRelease; // (round 190ud: apply()'s tag for the end of a drag of stretchPitchKnob; never shown)
     juce::Label stretchPitchLabel, mulLabel, stretchLabel, modeLabel;
     juce::ComboBox stretchMethod;
     // Precomputed effects (and FL's legacy panel)
@@ -5165,7 +5269,7 @@ private:
         showAutomation (true); // (issue #152: an automated knob keeps showing its automation)
 
         if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-            w->setName (tr ("Synth settings - {0}", { juce::String::fromUTF8 (c->name.c_str()) }));
+            w->setName (tr ("LYNX Synth settings - {0}", { juce::String::fromUTF8 (c->name.c_str()) })); // (round 190ss, #307: the window names the instrument)
     }
 
     void apply()
@@ -5354,8 +5458,19 @@ public:
                            ? (double) *v * 2.0 - 1.0
                        // the Levels adjustment (round 190dz): automation's 0..1 over the knob's own range
                        : spec.target->kind == AutomationTargetKind::channelAdjust ? spec.minimum + (double) *v * (spec.maximum - spec.minimum)
+                       // the PITCH knob (round 190ti): automation's 0..1 over FL's ±48 semitones, the knob in semitones
+                       : spec.target->kind == AutomationTargetKind::channelParam && spec.target->param == channelPitchParam ? pitchShown (*spec.target, *v)
                                                                                   : (double) *v;
         return getter();
+    }
+
+    double pitchShown (const AutomationTarget& t, float v) const
+    {
+        const auto& song = engine.getSong();
+        if (t.index < 0 || t.index >= (int) song.channels.size())
+            return getter();
+        const auto& c = song.channels[(std::size_t) t.index];
+        return (double) (channelPitchShift (c) + channelPitchSemitones (c, v));
     }
 
     void timerCallback() override
@@ -5423,7 +5538,7 @@ public:
             }
             g.setColour (colour::textPrimary);
             g.setFont (font (18.0f, true));
-            g.drawFittedText (spec.text (getter()), badge.withTrimmedRight (9.0f).reduced (2.0f, 0.0f).toNearestInt(), juce::Justification::centredRight, 1, 0.6f);
+            g.drawFittedText (spec.text (getter()), badge.withTrimmedRight (9.0f).reduced (2.0f, 0.0f).toNearestInt(), juce::Justification::centredRight, 1, 1.0f);
             if (joinLeft)
                 caption = caption.withX (badge.getX()).withWidth (badge.getWidth());
         }
@@ -5437,7 +5552,7 @@ public:
         // (FL's RANGE caption is the dim one of the strip)
         g.setColour (hot ? colour::textPrimary : joinLeft ? colour::textDisabled : colour::textSecondary);
         g.setFont (font (type::caption, true));
-        g.drawFittedText (caps (label), caption.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        g.drawFittedText (caps (label), caption.toNearestInt(), juce::Justification::centred, 1, 1.0f);
     }
 
     void paint (juce::Graphics& g) override
@@ -5458,7 +5573,7 @@ public:
             g.setColour (theme::drawDigitDisplay (g, box, isMouseOverOrDragging() || drag.isActive(), false, true));
             g.setFont (theme::font (13.0f, true));
             g.drawFittedText (spec.text (getter()), box.withTrimmedRight (theme::digitMarksWidth).reduced (3.0f, 0.0f).toNearestInt(),
-                              juce::Justification::centredRight, 1, 0.6f);
+                              juce::Justification::centredRight, 1, 1.0f);
             g.setColour (theme::colour::textSecondary);
             drawCaption (g, caption);
             return;
@@ -5477,15 +5592,16 @@ public:
         // under the knob when the whole does not fit, as FL does; the hint bar keeps the whole)
         if (valueText.containsChar (' ') && textcache::stringWidth (g.getCurrentFont(), valueText) > valueArea.getWidth())
             valueText = valueText.upToFirstOccurrenceOf (" ", false, false);
-        g.drawFittedText (valueText, valueArea.toNearestInt(), juce::Justification::centred, 1, 0.65f);
+        g.drawFittedText (valueText, valueArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         g.setColour (theme::colour::textSecondary);
         drawCaption (g, caption);
     }
 
     // Round 190oo (design review 2, WG-31): the caption under the knob keeps 2 px from each side, so neighbouring
-    // captions stay >= 4 px apart (ru "ГРУППА ОБРЕЗ..." ran into "ОБРЕЗАЕТСЯ", de "WIEDERHOLEN" was squeezed to ~0.6),
-    // squeezed to 80 % at most; a longer one takes the 9 px caption face, on two lines when its page gave the knob the
-    // room (twoLineCaption, MiscPanel), else on one. An English caption that fits draws as before.
+    // captions stay >= 4 px apart (ru "ГРУППА ОБРЕЗ..." ran into "ОБРЕЗАЕТСЯ", de "WIEDERHOLEN" was squeezed to ~0.6);
+    // one longer than its box takes the 9 px caption face, on two lines when its page gave the knob the room
+    // (twoLineCaption, MiscPanel), else on one. An English caption that fits draws as before. (Issue #379, round 190ul:
+    // no longer squeezed to 80 % first; a smaller face, never narrower glyphs.)
     bool twoLineCaption = false;
 
     bool captionNeedsTwoLines (float width) const
@@ -5503,7 +5619,7 @@ public:
         const auto fit = textfit::captionFit (textcache::stringWidth (normal, text), (float) box.getWidth(), text.containsChar (' '),
                                               twoLineCaption && getHeight() >= 70);
         g.setFont (fit == textfit::CaptionFit::normal ? normal : theme::font (9.0f));
-        g.drawFittedText (text, box, juce::Justification::centred, fit == textfit::CaptionFit::twoLines ? 2 : 1, 0.8f);
+        g.drawFittedText (text, box, juce::Justification::centred, fit == textfit::CaptionFit::twoLines ? 2 : 1, 1.0f);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -6749,7 +6865,7 @@ public:
         g.drawEllipse (led.reduced (0.5f), 1.0f);
         g.setColour (over || down ? colour::textPrimary : colour::textSecondary);
         g.setFont (font (type::caption, true));
-        g.drawFittedText (caps (getButtonText()), juce::Rectangle<int> (0, (int) FrameKnob::headerCaptionTop, getWidth(), 10), juce::Justification::centred, 1, 0.6f);
+        g.drawFittedText (caps (getButtonText()), juce::Rectangle<int> (0, (int) FrameKnob::headerCaptionTop, getWidth(), 10), juce::Justification::centred, 1, 1.0f);
     }
 };
 
@@ -6811,6 +6927,10 @@ public:
                         s.minimum = -juce::jmax (1, range);
                         s.maximum = juce::jmax (1, range);
                         s.toText = [] (double v) { return tr ("{0} cents", { juce::String (juce::roundToInt (v * 100.0)) }); };
+                        // round 190ti (Discord 11-30): FL's PITCH knob is automatable (its menu's Create automation clip, live
+                        // check 11-30 on a Slicex channel): FL's channel parameter 4 (round 190py's target)
+                        if (channel >= 0)
+                            s.target = AutomationTarget { AutomationTargetKind::channelParam, channel, 0, channelPitchParam };
                         return s;
                     },
                     [] (const ChannelDef& d) { return (double) d.sampler.pitch; },
@@ -6821,10 +6941,10 @@ public:
                     [] (Song& s, int ch, double v) { s.channels[(std::size_t) ch].misc.pitchRange = juce::jlimit (0, 48, juce::roundToInt (v)); },
                     TR_NOOP ("Range"));
         header.back()->digitBox = true;
-        // FL's TRACK digiwheel (round 168s, issue #32 "very small and not accurate"): a wheel notch or 7.5 px of drag = the
-        // next insert, double-click shows the insert in the Mixer, the menu has "Assign to free mixer track"
+        // FL's TRACK digiwheel (round 168s, issue #32 "very small and not accurate"): a wheel notch or 8 px of drag = the
+        // next insert (round 190tv), double-click shows the insert in the Mixer, the menu has "Assign to free mixer track"
         headerKnob ([this, name] {
-                        return ui::digitWheel (countSpec (name() + " - " + tr ("Target mixer track"), maxMixerTracks - 1, 0,
+                        auto spec = ui::digitWheel (countSpec (name() + " - " + tr ("Target mixer track"), maxMixerTracks - 1, 0,
                                                           [this] (int t) {
                                                               if (t == 0)
                                                                   return tr ("Master");
@@ -6835,6 +6955,8 @@ public:
                                                               return own.isEmpty() || own == "Insert " + juce::String (t) ? juce::String (t)
                                                                                                                           : juce::String (t) + " · " + own;
                                                           }));
+                        spec.flWheelStop = (double) mixerops::lastInsert (engine.getSong()); // (round 190tv: Alt+wheel's stop)
+                        return spec;
                     },
                     [] (const ChannelDef& d) { return (double) d.mixerTrack; },
                     [] (Song& s, int ch, double v) {
@@ -7316,6 +7438,21 @@ juce::PopupMenu ChannelFrame::buildWrapperMenu()
                 juce::URL (juce::String::fromUTF8 (url.c_str())).launchInDefaultBrowser();
             };
     }
+    // round 190ti: Slicex's Parameters section as FL's (live check 11-30, its wrapper menu): Link all parameters... and
+    // Browse parameters, on its masters (slicex::automationParams)
+    if (const auto* d = channel >= 0 && channel < (int) engine.getSong().channels.size() ? &engine.getSong().channels[(std::size_t) channel] : nullptr;
+        d != nullptr && d->instrument == InstrumentKind::slicex)
+    {
+        std::vector<AutomationTarget> targets;
+        for (const auto& p : slicex::automationParams())
+            targets.push_back ({ AutomationTargetKind::channelParam, channel, 0, p.index });
+        spec.linkAll = [this, targets] { openRemoteControlSettings (engine, targets, false); };
+        if (wrappermenu::browseParametersHandler())
+            spec.browseParameters = [ch = channel] {
+                if (wrappermenu::browseParametersHandler())
+                    wrappermenu::browseParametersHandler() (false, ch, 0);
+            };
+    }
     // FL's Route to free mixer track (Ctrl+L): the channel to the first free insert
     spec.routeToFreeMixerTrack = [this] {
         engine.editSong ([ch = channel] (Song& s) {
@@ -7325,6 +7462,26 @@ juce::PopupMenu ChannelFrame::buildWrapperMenu()
     };
     if (windowItems)
         windowItems (spec);
+    // round 190rh: the engine's data set (core/NativeData.h): FL's, when its file is on this computer, or LYNX's own
+    if (const auto* d = channel >= 0 && channel < (int) engine.getSong().channels.size() ? &engine.getSong().channels[(std::size_t) channel] : nullptr;
+        d != nullptr && nativedata::hasOwnSet (d->instrument) && natives::dataSource (*d) != natives::DataSource::notNeeded)
+    {
+        const auto own = nativedata::isOwn (d->samplePath);
+        const auto path = own ? natives::flDataPath (d->instrument, flStudioAccess()) : nativedata::ownPath (d->instrument);
+        const juce::Component::SafePointer<ChannelFrame> safe (this);
+        const auto kind = d->instrument;
+        spec.extra = [safe, own, path, kind, next = spec.extra] (juce::PopupMenu& m) {
+            if (next)
+                next (m);
+            m.addItem (own ? tr ("Use FL Studio's data") : tr ("Use LYNX SHARE's own data"), ! path.empty(), false, [safe, path, kind] {
+                if (safe != nullptr)
+                    safe->engine.editSong ([ch = safe->channel, path, kind] (Song& s) {
+                        if (ch >= 0 && ch < (int) s.channels.size() && s.channels[(std::size_t) ch].instrument == kind)
+                            s.channels[(std::size_t) ch].samplePath = path;
+                    });
+            });
+        };
+    }
     return wrappermenu::build (spec);
 }
 
@@ -7415,7 +7572,8 @@ bool isModelKind (InstrumentKind kind) noexcept
            || kind == InstrumentKind::beepmap || kind == InstrumentKind::sawer || kind == InstrumentKind::flkeys
            || kind == InstrumentKind::granulizer || kind == InstrumentKind::drumaxx
            || kind == InstrumentKind::slayer || kind == InstrumentKind::fruitydance || kind == InstrumentKind::sytrus || kind == InstrumentKind::pocketSuperSaw
-           || kind == InstrumentKind::braid; // (round 190ko: Braid's parameters as a knob list, Meld's units)
+           || kind == InstrumentKind::braid // (round 190ko: Braid's parameters as a knob list, Meld's units)
+           || lynxdrums::isDrum (kind); // (round 190sy: LYNX's Kick, Snare, Clap and Hat)
 }
 
 // The instrument page of a channel or a Patcher node (null: none of its own)
@@ -7588,25 +7746,107 @@ public:
 
     void paintButton (juce::Graphics& g, bool over, bool /*down*/) override
     {
-        const auto r = getLocalBounds().toFloat();
-        const auto cx = r.getCentreX(), cy = r.getCentreY();
-        constexpr float bodyR = 4.5f, holeR = 1.8f, toothlen = 2.2f, toothHalfW = 1.0f;
-        juce::Path p;
-        p.addEllipse (cx - bodyR, cy - bodyR, bodyR * 2.0f, bodyR * 2.0f);
-        for (int i = 0; i < 8; i++)
+        const auto bounds = getLocalBounds().toFloat();
+        const float cx = bounds.getCentreX();
+        const float cy = bounds.getCentreY();
+
+        const float side = juce::jmin (bounds.getWidth(), bounds.getHeight());
+
+        if (side <= 0.0f)
+            return;
+
+        // Gear dimensions are relative to the button size.
+        const float outerRadius = side * 0.38f;
+        const float rootRadius  = outerRadius * 0.68f;
+        const float flankRadius = outerRadius * 0.88f;
+        const float holeRadius  = outerRadius * 0.34f;
+
+        constexpr int numTeeth = 6;
+        constexpr int pointsPerTooth = 8;
+
+        // Mechanical gear profile.
+        // Flat tooth tips replace the rounded petal-like teeth.
+        constexpr float toothAngles[] =
         {
-            juce::Path tooth;
-            tooth.addRectangle (-toothHalfW, -(bodyR + toothlen), toothHalfW * 2.0f, toothlen + 1.0f);
-            tooth.applyTransform (juce::AffineTransform::rotation (juce::MathConstants<float>::twoPi * (float) i / 8.0f)
-                                        .translated (cx, cy));
-            p.addPath (tooth);
+            -26.0f, -20.0f, -15.0f, -12.0f,
+            12.0f, 15.0f, 20.0f, 26.0f
+        };
+
+        const float radii[pointsPerTooth] =
+        {
+            rootRadius, rootRadius,
+            flankRadius, outerRadius,
+            outerRadius, flankRadius,
+            rootRadius, rootRadius
+        };
+
+        juce::Array<juce::Point<float>> points;
+        points.ensureStorageAllocated (numTeeth * pointsPerTooth);
+
+        // Construct the six-tooth gear
+        for (int tooth = 0; tooth < numTeeth; tooth++)
+        {
+            const float toothRotation = juce::MathConstants<float>::twoPi * static_cast<float> (tooth) / static_cast<float> (numTeeth);
+            
+            for (int i = 0; i < pointsPerTooth; i++)
+            {
+                const float angle = toothRotation + toothAngles[i] * juce::MathConstants<float>::pi / 180.f - juce::MathConstants<float>::halfPi;
+
+                const float radius = radii[i];
+
+                points.add ({ cx + std::cos (angle) * radius, cy + std::sin (angle) * radius });
+            }
+            
         }
+
+        // Small corner rounding for a clean, modern appearance.
+        const float cornerRadius = outerRadius * 0.045f;
+
+        auto pointOnEdge = [] (juce::Point<float> from, juce::Point<float> to, float distance)
+        {
+            const float length = from.getDistanceFrom (to);
+
+            if (length <= 0.0001f)
+                return from;
+
+            return from + (to - from) * (distance / length);
+        };
+
+        juce::Path gear;
+
+        const int pointCount = points.size();
+
+        for (int i = 0; i < pointCount; i++)
+        {
+            const auto current = points[i];
+            const auto previous = points[(i + pointCount - 1) % pointCount];
+            const auto next = points[(i + 1) % pointCount];
+            const auto entry = pointOnEdge (current, previous, cornerRadius);
+            const auto exit = pointOnEdge (current, next, cornerRadius);
+
+            if (i == 0)
+                gear.startNewSubPath (entry);
+            else
+                gear.lineTo (entry);
+
+            gear.quadraticTo (current, exit);
+        }
+        
+        gear.closeSubPath();
+
+        // Create the circular centre hole.
         juce::Path hole;
-        hole.addEllipse (cx - holeR, cy - holeR, holeR * 2.0f, holeR * 2.0f);
-        p.setUsingNonZeroWinding (false); // even-odd fill: the hole subtracts from the body instead of adding to it
-        p.addPath (hole);
+
+        hole.addEllipse (-holeRadius, -holeRadius, holeRadius * 2.0f, holeRadius * 2.0f);
+
+        // Reverse winding so the circle is subtracted from the gear.
+        hole.applyTransform (juce::AffineTransform::scale (-1.0f, 1.0f).translated (cx, cy));
+        
+        gear.addPath (hole);
+
+        // Preserve LYNX's existing toggle and hover colours.
         g.setColour (getToggleState() || over ? theme::colour::accent : theme::colour::textSecondary);
-        g.fillPath (p);
+        g.fillPath (gear);
     }
 };
 
@@ -7993,6 +8233,10 @@ bool hasChannelSettings (InstrumentKind kind) noexcept
         case InstrumentKind::helix:
         case InstrumentKind::braid:
         case InstrumentKind::lynxModel:
+        case InstrumentKind::kick: // (round 190sy: their editor)
+        case InstrumentKind::snare:
+        case InstrumentKind::clap:
+        case InstrumentKind::hat:
             return true;
         default:
             return false;

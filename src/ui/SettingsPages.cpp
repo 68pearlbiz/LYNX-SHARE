@@ -1,5 +1,8 @@
 #include "ui/AutoLookEditor.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "ui/RemoteControl.h"
+#include "core/KnobWheel.h" // (issue #302, round 190sr)
+#include "core/MacMenuBar.h" // (issue #322, round 190sw)
 #include "core/EscClose.h"
 #include "ui/NumBox.h"
 #include "ui/DemoMode.h" // round 190pl
@@ -179,10 +182,10 @@ public:
             options.language = i18n::current(); // --snapshot: the language of the run
 
         for (auto* c : std::initializer_list<juce::Component*> { &workflowTitle, &layoutStyleLabel, &layoutStyleBox, &layoutStyleNote, &alsSessionLabel, &alsSessionBox, &languageTitle, &displayTitle, &startupTitle, &editingTitle, &backupTitle,
-                                                                 &pluginsTitle, &languageLabel, &languageBox, &languageNote, &scaleLabel, &scaleBox, &menuLabel, &menuBox,
+                                                                 &pluginsTitle, &languageLabel, &languageBox, &languageNote, &scaleLabel, &scaleBox, &menuLabel, &menuBox, &macMenuLabel, &macMenuBox,
                                                                  &wavesLabel, &wavesBox, &stereoWaves, &noteNamesLabel, &noteNamesBox, &blackNotesLabel, &blackNotesBox, &everyKeyNames, &rackColumn, &rackStepColour, &pluginStyleLabel, &pluginStyleBox, &artMotion, &reducedEffects, &uiAnimations, &animationLabel, &animationBox, &animationNote, &gpuRendering, &editorsInMain, &templateLabel, &templateBox, &templateNote, &startupProjectLabel, &startupProjectBox, &newTrackSlotsLabel, &newTrackSlotsBox, &splash, &startupSound, &scanAtStart, &supportNoteBox, &menuEntry,
-                                                                 &typingPiano, &keepEditors, &rememberSeek, &clipsLoop, &autoClipsAtPlayback, &firstChannel, &monoPaint, &altMeterScale, &autoSelectLinked, &noTypingPriority, &hoverValues, &escCloses, &editInLabel, &editInBox, &undoLabel,
-                                                                 &undoBox, &alternateUndo, &hintsTitle, &manageMessages, &messagesNote, &autosaveLabel, &autosaveBox, &keepLabel, &keepBox, &openBackups, &backupQuiet, &longestWaitLabel, &longestWaitBox, &unusedTakes, &detachNew,
+                                                                 &typingPiano, &keepEditors, &rememberSeek, &clipsLoop, &autoClipsAtPlayback, &firstChannel, &monoPaint, &altMeterScale, &autoSelectLinked, &noTypingPriority, &hoverValues, &escCloses, &editInLabel, &editInBox, &knobWheelLabel, &knobWheelBox, &undoLabel,
+                                                                 &undoBox, &alternateUndo, &hintsTitle, &manageMessages, &messagesNote, &autosaveLabel, &autosaveBox, &keepLabel, &keepBox, &openBackups, &backupQuiet, &longestWaitLabel, &longestWaitBox, &unusedTakes, &saveWindow, &detachNew,
                                                                  &sandboxLabel, &sandboxBox, &sandboxNote, &substitutes, &substitutesNote, &sampleAccurate, &limitEditors, &managePlugins, &manageShortcuts, &shortcutsNote,
                                                                  &reportsTitle, &crashLabel, &crashBox, &crashNote, &updatesTitle, &checkUpdates, &checkNow, &updatesNote,
                                                                  &previousLabel, &goBack, &autoNameChannels, &restoreAfterSolo, &readSampleTempo, &historyNewestFirst, &projectLayout, &historyOnUndo, &undoKnobTweaks, &dataSizeLabel, &dataSizeBox, &clickHold, &bothButtons })
@@ -253,6 +256,16 @@ public:
         menuBox.addItem (tr ("Comfortable"), 2);
         menuBox.setSelectedId (options.compactMenus ? 1 : 2, juce::dontSendNotification);
         menuBox.onChange = [this] { change ([&] { options.compactMenus = menuBox.getSelectedId() == 1; }); };
+
+        // issue #322 (round 190sw): where the menus go on a Mac (core/MacMenuBar.h); only offered on macOS
+        styleLabel (macMenuLabel, tr ("Menu bar (macOS)"));
+        macMenuBox.addItem (tr ("In the Mac menu bar at the top of the screen"), 1);
+        macMenuBox.addItem (tr ("In the Mac menu bar and in the window (as FL Studio for Mac)"), 2);
+        macMenuBox.addItem (tr ("In the window only"), 3);
+        macMenuBox.setSelectedId ((int) macmenu::clamp (options.macMenuBar) + 1, juce::dontSendNotification);
+        macMenuBox.onChange = [this] { change ([&] { options.macMenuBar = macMenuBox.getSelectedId() - 1; }); };
+        macMenuLabel.setVisible (modmap::hostOs() == modmap::Os::mac);
+        macMenuBox.setVisible (modmap::hostOs() == modmap::Os::mac);
 
         styleLabel (wavesLabel, tr ("Waveform colors")); // (round 190qw, 190qx §2.1: the box picks colours)
         wavesBox.addItem (tr ("Clean (the clip colour)"), 1);
@@ -421,6 +434,14 @@ public:
         editInBox.setSelectedId (options.editPatternsIn + 1, juce::dontSendNotification);
         editInBox.onChange = [this] { change ([&] { options.editPatternsIn = editInBox.getSelectedId() - 1; }); };
 
+        // issue #302 (round 190sr): what the wheel does over a knob or fader
+        styleLabel (knobWheelLabel, tr ("Mouse wheel on knobs and faders"));
+        knobWheelBox.addItem (tr ("Always turns them (as in FL Studio)"), 1);
+        knobWheelBox.addItem (tr ("Turns them only with Ctrl held"), 2);
+        knobWheelBox.addItem (tr ("Never turns them (the panel scrolls)"), 3);
+        knobWheelBox.setSelectedId (knobwheel::clamp (options.knobWheel) + 1, juce::dontSendNotification);
+        knobWheelBox.onChange = [this] { change ([&] { options.knobWheel = knobWheelBox.getSelectedId() - 1; }); };
+
         styleLabel (undoLabel, tr ("Maximum undo levels"));
         for (auto n : { 25, 50, 100, 200, 500, 1000 })
             undoBox.addItem (juce::String (n), n);
@@ -497,6 +518,9 @@ public:
         longestWaitBox.onChange = [this] { change ([&] { options.backupLongestWaitMinutes = longestWaitBox.getSelectedId(); }); };
         toggle (unusedTakes, tr ("When a project closes, offer to delete the recordings it no longer uses"), options.askUnusedRecordings,
                 [this] (bool on) { options.askUnusedRecordings = on; });
+        // round 190ue (PR #373): FL's Save as window for a new project; its "Don't show this in the future" turns this off
+        toggle (saveWindow, tr ("Ask for a name and location when saving a new project (FL's Save as window)"), options.askSaveWindow,
+                [this] (bool on) { options.askSaveWindow = on; });
 
         // round 190jg: Bitwig's plugin hosting modes (was the toggle "Run plugins in a separate process")
         styleLabel (sandboxLabel, tr ("Plugin processes"));
@@ -646,6 +670,8 @@ public:
             words (scaleBox, "zoom scale UI size DPI HiDPI bigger smaller");
             menuBox.setTooltip (tr ("Compact: menu rows close together. Comfortable: taller rows that are easier to click"));
             words (menuBox, "menu spacing row height");
+            macMenuBox.setTooltip (tr ("Where File, Edit, Add and the other menus are: macOS's menu bar at the top of the screen frees the window's menu row; FL Studio for Mac shows them in both places"));
+            words (macMenuBox, "mac macos menu bar top screen system global native");
             wavesBox.setTooltip (tr ("Audio clips draw their waveform in the clip's color, or colored by frequency"));
             words (wavesBox, "waveform spectral spectrum audio clip colour");
             stereoWaves.setTooltip (tr ("Audio clips show the left and right channels as two waveforms"));
@@ -679,7 +705,7 @@ public:
             scanAtStart.setTooltip (tr ("At every start, plugins newly added to your plugin folders are found in the background"));
             words (scanAtStart, "plugin scan rescan VST VST3 CLAP");
             menuEntry.setTooltip (tr ("Adds LYNX SHARE to the desktop's applications menu and opens .lynx files with it"));
-            typingPiano.setTooltip (tr ("The computer keyboard plays notes, as in FL Studio (Ctrl+T switches it)"));
+            typingPiano.setTooltip (trKeys ("The computer keyboard plays notes, as in FL Studio ({0} switches it)", { ui::keytext::action ("view.typingPiano") }));
             words (typingPiano, "computer keyboard musical typing QWERTY piano");
             keepEditors.setTooltip (tr ("On: a click on a channel button opens its editor and the editors already open stay"));
             firstChannel.setTooltip (tr ("When the pattern changes, the first channel with notes in it becomes the selected one"));
@@ -689,9 +715,11 @@ public:
             escCloses.setTooltip (tr ("On, as in FL Studio: Esc closes the focused Playlist, Channel rack, Piano roll, Mixer or plugin window"));
             words (escCloses, "escape key close window");
             editInBox.setTooltip (tr ("Which editor a double-click on a pattern clip in the Playlist opens"));
+            knobWheelBox.setTooltip (tr ("Scrolling the Channel Rack or the Mixer past a knob can change it: here the wheel can be kept off knobs and faders, or need Ctrl"));
+            words (knobWheelBox, "scroll wheel knob fader accidental pan volume mouse");
             undoBox.setTooltip (tr ("How many steps Undo can go back. More steps use more memory"));
             words (undoBox, "undo history steps levels");
-            alternateUndo.setTooltip (tr ("On, as in FL Studio: Ctrl+Z keeps stepping back. Off: Ctrl+Z undoes, and pressed again it redoes"));
+            alternateUndo.setTooltip (trKeys ("On, as in FL Studio: {0} keeps stepping back. Off: {0} undoes, and pressed again it redoes", { ui::keytext::action ("edit.undo") }));
             words (alternateUndo, "undo redo Ctrl+Z");
             autosaveBox.setTooltip (tr ("How often a backup copy of the open project is written to the backup folder"));
             words (autosaveBox, "autosave auto save backup recovery crash");
@@ -702,6 +730,8 @@ public:
             longestWaitBox.setTooltip (tr ("A backup that is waiting is written anyway after this long"));
             unusedTakes.setTooltip (tr ("When a project closes, its recorded takes that no clip uses are listed, with an offer to delete them"));
             words (unusedTakes, "takes recordings clean up delete unused audio files disk space");
+            saveWindow.setTooltip (tr ("The first save of a new project opens the Save as window (name, location, project folder); off: the file dialog at once"));
+            words (saveWindow, "save as window project folder name location new project dialog");
             sandboxBox.setTooltip (tr ("Where plugins run: in LYNX SHARE's own process (fastest) or in processes apart, safe from their crashes"));
             words (sandboxBox, "sandbox bridge crash protection isolation plugin process");
             substitutes.setTooltip (tr ("A project keeps the original plugin and uses it again once it is installed."));
@@ -718,7 +748,7 @@ public:
             words (remoteControl, "API automation script local control");
         }
 
-        for (auto* b : { &templateBox, &startupProjectBox, &newTrackSlotsBox, &longestWaitBox, &languageBox, &fontBox, &textSizeBox, &scaleBox, &menuBox, &wavesBox, &noteNamesBox, &blackNotesBox, &pluginStyleBox, &animationBox, &editInBox, &undoBox, &longestWaitBox, &autosaveBox, &keepBox, &crashBox, &sandboxBox, &dataSizeBox })
+        for (auto* b : { &templateBox, &startupProjectBox, &newTrackSlotsBox, &longestWaitBox, &languageBox, &fontBox, &textSizeBox, &scaleBox, &menuBox, &macMenuBox, &wavesBox, &noteNamesBox, &blackNotesBox, &pluginStyleBox, &animationBox, &editInBox, &knobWheelBox, &undoBox, &longestWaitBox, &autosaveBox, &keepBox, &crashBox, &sandboxBox, &dataSizeBox })
             styleCombo (*b);
         juce::ignoreUnused (engine, persistent);
     }
@@ -757,6 +787,8 @@ private:
         condensedLabels.setBounds (r.indented (24));
         scaleBox.setBounds (r.row (scaleLabel, 120));
         menuBox.setBounds (r.row (menuLabel, 160));
+        if (macMenuBox.isVisible()) // (issue #322: macOS only)
+            macMenuBox.setBounds (r.row (macMenuLabel, 0));
         wavesBox.setBounds (r.row (wavesLabel, 0));
         stereoWaves.setBounds (r.indented (24));
         noteNamesBox.setBounds (r.row (noteNamesLabel, 220));
@@ -795,6 +827,7 @@ private:
                          &restoreAfterSolo, &readSampleTempo, &hoverValues, &escCloses })
             t->setBounds (r.full (24));
         editInBox.setBounds (r.row (editInLabel, 0));
+        knobWheelBox.setBounds (r.row (knobWheelLabel, 0)); // (#302)
         r.section (undoTitle);
         undoBox.setBounds (r.row (undoLabel, 120));
         undoKnobTweaks.setBounds (r.full (24)); // (round 190mv: FL's Undo history panel, after Maximum undo levels)
@@ -819,6 +852,7 @@ private:
         backupQuiet.setBounds (r.full (24));
         longestWaitBox.setBounds (r.row (longestWaitLabel, 120));
         unusedTakes.setBounds (r.full (24));
+        saveWindow.setBounds (r.full (24));
 
         r.section (pluginsTitle);
         sandboxBox.setBounds (r.row (sandboxLabel, 300));
@@ -955,6 +989,8 @@ private:
         fontNames = theme::installedUiFonts();
         for (int i = 0; i < fontNames.size(); ++i)
             fontBox.addItem (fontNames[i], i + 2);
+        // issue #388 (round 190us): each family of the list drawn in itself, loaded when its row is painted
+        theme::fontpreview::enable (fontBox, 2);
         // (a saved font that is gone reads as the default here too, as at start-up)
         const auto at = fontNames.indexOf (options.uiFont);
         fontBox.setSelectedId (at >= 0 ? at + 2 : 1, juce::dontSendNotification);
@@ -1009,7 +1045,7 @@ private:
     SectionTitle languageTitle { tr ("Language and display") }, displayTitle, startupTitle { tr ("Startup") }, editingTitle { tr ("Editing") },
         inputTitle { tr ("Input") }, miscTitle { tr ("Miscellaneous") }, undoTitle { tr ("Undo history") }, // (round 190qx)
         backupTitle { tr ("Backup") }, hintsTitle { tr ("Hints and warnings") }, pluginsTitle { tr ("Plugins and shortcuts") }, reportsTitle { tr ("Crash reports") }, updatesTitle { tr ("Updates") }, remoteTitle { tr ("Remote control") };
-    juce::Label longestWaitLabel, animationLabel, animationNote, languageLabel, languageNote, scaleLabel, menuLabel, wavesLabel, noteNamesLabel, blackNotesLabel, pluginStyleLabel, editInLabel, undoLabel, autosaveLabel, keepLabel, sandboxLabel, sandboxNote, substitutesNote, shortcutsNote, crashLabel, crashNote, updatesNote, previousLabel;
+    juce::Label longestWaitLabel, animationLabel, animationNote, languageLabel, languageNote, scaleLabel, menuLabel, wavesLabel, noteNamesLabel, blackNotesLabel, pluginStyleLabel, editInLabel, knobWheelLabel, macMenuLabel, undoLabel, autosaveLabel, keepLabel, sandboxLabel, sandboxNote, substitutesNote, shortcutsNote, crashLabel, crashNote, updatesNote, previousLabel;
     juce::Label fontLabel, fontPreview, fontNote, textSizeLabel, boldLabel;
     juce::ComboBox fontBox, textSizeBox, boldBox;
     juce::ToggleButton condensedLabels;
@@ -1021,7 +1057,7 @@ private:
     juce::ToggleButton remoteControl;
     juce::Label remoteStatus;
     juce::HyperlinkButton translationLink;
-    juce::ComboBox animationBox, crashBox, languageBox, scaleBox, menuBox, wavesBox, noteNamesBox, blackNotesBox, pluginStyleBox, editInBox, undoBox, autosaveBox, keepBox, longestWaitBox, sandboxBox;
+    juce::ComboBox animationBox, crashBox, languageBox, scaleBox, menuBox, wavesBox, noteNamesBox, blackNotesBox, pluginStyleBox, editInBox, knobWheelBox, macMenuBox, undoBox, autosaveBox, keepBox, longestWaitBox, sandboxBox;
     juce::ToggleButton detachNew, editorsInMain, stereoWaves, everyKeyNames, rackColumn, rackStepColour, artMotion, reducedEffects, uiAnimations, gpuRendering, splash, startupSound, scanAtStart, supportNoteBox, menuEntry, typingPiano, keepEditors, rememberSeek, clipsLoop, autoClipsAtPlayback, firstChannel, monoPaint, altMeterScale, hoverValues, alternateUndo, substitutes, sampleAccurate, limitEditors, backupQuiet, unusedTakes, checkUpdates, noTypingPriority, autoSelectLinked;
     juce::ToggleButton autoNameChannels, restoreAfterSolo, readSampleTempo, historyNewestFirst; // FL's options of round 190bx (core/FlSettings.h)
     juce::ToggleButton projectLayout, historyOnUndo; // round 190mr (DF-141, DF-135)
@@ -1031,6 +1067,7 @@ private:
     juce::ToggleButton clickHold, bothButtons; // round 190mr (DE-63, DE-16)
     juce::ToggleButton escCloses; // round 190ng (issue #217)
     juce::ToggleButton showTips; // round 190qx
+    juce::ToggleButton saveWindow; // round 190ue (PR #373)
     juce::TextButton openBackups { tr ("Open backup folder") }, managePlugins { tr ("Plugin manager...") }, manageShortcuts { tr ("Manage shortcuts...") },
         checkNow { tr ("Check now") }, manageMessages { tr ("Manage messages") }, goBack;
     juce::Label messagesNote;
@@ -3228,6 +3265,7 @@ bool lynxExtraOn (AudioEngine& engine, const SettingsHooks& hooks, std::string_v
     if (id == "mixer.correlation") return MixerStrips::showCorrelation;
     if (id == "audioEditor.wheelScrolls") return audioEditorWheelScrollsLynx(); // (round 190ld)
     if (id == "toolbar.grouped") return hooks.toolbarGrouped ? hooks.toolbarGrouped() : false; // (round 190qg)
+    if (id == "toolbar.workTime") return hooks.toolbarWorkTime ? hooks.toolbarWorkTime() : false; // (round 190ss)
     if (id == "playlist.automationLanes") return autolanes::shown();
     if (id == "playlist.trackInserts") return PlaylistComponent::showTrackInserts;
     if (id == "playlist.shadeFadedAudio") return PlaylistComponent::shadeFadedAudio; // (round 190oo O-1)
@@ -3235,6 +3273,7 @@ bool lynxExtraOn (AudioEngine& engine, const SettingsHooks& hooks, std::string_v
     if (id == "playlist.darkenMutedTracks") return PlaylistComponent::darkenMutedTracks; // (PR #268, round 190qm)
     if (id == "playlist.routingHints") return PlaylistComponent::routingHints; // (round 190rs, G-01)
     if (id == "pianoRoll.songBarsRuler") return PianoRollComponent::songBarsRuler;
+    if (id == "pianoRoll.shiftSelectsInDraw") return PianoRollComponent::shiftSelectsInDraw; // (PR #384, round 190up)
     if (id == "pianoRoll.stackedLanes") return PianoRollComponent::stackedLanesExtra; // (round 190on, P10)
     if (id == "polyEdit.prepareOnOpen") return PolyEditorWindows::prepareOnOpen; // (round 190lo)
     if (id == "general.hoverValues") return hooks.getGeneral && hooks.getGeneral().hoverValues;
@@ -3299,6 +3338,11 @@ void setLynxExtra (AudioEngine& engine, const SettingsHooks& hooks, std::string_
     {
         if (hooks.setToolbarGrouped)
             hooks.setToolbarGrouped (on);
+    }
+    else if (id == "toolbar.workTime") // round 190ss (#306; the main window saves its layout)
+    {
+        if (hooks.setToolbarWorkTime)
+            hooks.setToolbarWorkTime (on);
     }
     else if (id == "mixer.loudness")
     {
@@ -3385,6 +3429,14 @@ void setLynxExtra (AudioEngine& engine, const SettingsHooks& hooks, std::string_
         if (! toggledBy ("pianoRoll.songBarsRuler"))
         {
             PianoRollComponent::songBarsRuler = on;
+            saved();
+        }
+    }
+    else if (id == "pianoRoll.shiftSelectsInDraw") // PR #384 (round 190up: a LYNX extra, off as FL)
+    {
+        if (! toggledBy ("pianoRoll.shiftSelectsInDraw"))
+        {
+            PianoRollComponent::shiftSelectsInDraw = on;
             saved();
         }
     }

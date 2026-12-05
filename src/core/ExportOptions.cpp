@@ -273,7 +273,7 @@ Options clamped (Options o)
     if ((int) o.range < 0 || (int) o.range > 2) o.range = d.range;
     o.loops = std::clamp (o.loops, 1, 16);
     if ((int) o.stems < 0 || (int) o.stems > (int) Stems::channelsDry) o.stems = d.stems;
-    if ((int) o.channels < 0 || (int) o.channels > 3) o.channels = d.channels;
+    if ((int) o.channels < 0 || (int) o.channels > (int) Channels::hardwareOutputs) o.channels = d.channels;
     o.moreFormats &= allFormatsMask & ~(1u << (int) o.format);
     if (! (o.masterLufs >= -30.0 && o.masterLufs <= -5.0)) o.masterLufs = d.masterLufs;
     return o;
@@ -288,7 +288,7 @@ std::int64_t estimatedBytes (const Options& o, double seconds) noexcept
 {
     if (seconds <= 0.0)
         return 0;
-    const auto channels = o.channels == Channels::stereo ? 2.0 : 1.0;
+    const auto channels = o.channels == Channels::stereo || o.channels == Channels::hardwareOutputs ? 2.0 : 1.0; // (hardware outputs: at least 2)
     std::int64_t total = 0; // every format the export writes (FL's disk space counts all ticked boxes)
     for (const auto f : allFormats)
         if (f == o.format || (o.moreFormats & (1u << (int) f)) != 0)
@@ -486,10 +486,30 @@ bool hasSelection (const Song& song) noexcept
 
 std::vector<std::pair<std::int64_t, std::int64_t>> exportSpans (const Song& song)
 {
+    auto spans = exportSpansFlActions (song);
+    // LYNX extra (issue #304, round 190sv; REAPER's =START / =END): the song range is cut to the markers named so
+    const auto from = markers::rangeMarkerStart (song), toMarker = markers::rangeMarkerEnd (song);
+    if (from < 0 && toMarker < 0)
+        return spans;
+    const auto start = std::max<std::int64_t> (from, 0);
+    const auto stop = toMarker > start ? toMarker : std::max<std::int64_t> (song.songLength(), start);
+    if (stop > song.songLength() && ! spans.empty()) // (=END after the last clip: the render goes on to it)
+        spans.back().second = std::max (spans.back().second, stop);
+    std::vector<std::pair<std::int64_t, std::int64_t>> cut;
+    for (const auto& [a, b] : spans)
+        if (std::min (b, stop) > std::max (a, start))
+            cut.push_back ({ std::max (a, start), std::min (b, stop) });
+    if (cut.empty())
+        cut.push_back ({ start, start });
+    return cut;
+}
+
+std::vector<std::pair<std::int64_t, std::int64_t>> exportSpansFlActions (const Song& song)
+{
     const auto end = song.songLength();
     if (! song.exportMarkers || end <= 0)
         return { { 0, std::max<std::int64_t> (end, 0) } };
-    const auto plan = makeMarkerPlan (song);
+    const auto plan = makeMarkerPlan (song, false); // (the export leaves the LYNX command markers out, issue #304)
     std::vector<std::pair<std::int64_t, std::int64_t>> spans;
     auto pos = std::clamp<std::int64_t> (plan.start, 0, end); // (the first Start marker; none: bar 1)
     bool jumped = false;
@@ -533,7 +553,8 @@ Song makeRenderSong (const Song& original, const Options& o, std::int64_t tailTi
 
     // round 190pr (Song::exportMarkers): FL's export of the song follows its Start marker and Marker skips
     const auto spans = o.range == Range::song ? exportSpans (song) : std::vector<std::pair<std::int64_t, std::int64_t>> {};
-    const auto followsMarkers = spans.size() > 1 || (spans.size() == 1 && spans.front().first > 0);
+    const auto rangeMarkers = o.range == Range::song && (markers::rangeMarkerStart (song) >= 0 || markers::rangeMarkerEnd (song) >= 0); // (issue #304)
+    const auto followsMarkers = spans.size() > 1 || (spans.size() == 1 && spans.front().first > 0) || rangeMarkers;
     if ((o.range == Range::selection && hasSelection (song)) || followsMarkers)
     {
         const auto pieces = followsMarkers ? spans : std::vector<std::pair<std::int64_t, std::int64_t>> { { song.loopStart, song.loopEnd } };
@@ -1218,6 +1239,19 @@ std::vector<Preset> withoutPreset (std::vector<Preset> presets, const std::strin
     return presets;
 }
 
+std::vector<Preset> withPresetRenamed (std::vector<Preset> presets, const std::string& from, const std::string& to)
+{
+    const auto name = cleanPresetName (to);
+    const auto wanted = lowerAscii (cleanPresetName (from));
+    const auto it = std::find_if (presets.begin(), presets.end(), [&] (const Preset& p) { return lowerAscii (p.name) == wanted; });
+    if (name.empty() || it == presets.end())
+        return presets;
+    auto renamed = *it;
+    renamed.name = name;
+    presets.erase (it);
+    return withPreset (std::move (presets), std::move (renamed));
+}
+
 std::string lastExportToText (const LastExport& last)
 {
     std::string file;
@@ -1306,6 +1340,7 @@ void toChannels (float* left, const float* right, int n, Channels mode) noexcept
                 left[i] = right[i];
             break;
         case Channels::stereo:
+        case Channels::hardwareOutputs: // (round 190sw: written by ExportJob's own path; anything else gets the stereo mix)
         case Channels::monoLeft: break;
     }
 }

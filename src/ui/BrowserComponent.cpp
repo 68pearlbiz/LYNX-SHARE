@@ -3,6 +3,8 @@
 #include "ui/TypeAhead.h"
 #include "ui/DemoMode.h" // round 190pl
 #include "ui/PluginPresetMenu.h"
+#include "ui/UndoNameText.h" // round 190td
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "ui/ExternalDrag.h"
 #include "ui/GeneratorPresetMenu.h"
 #include "ui/FileChoosers.h"
@@ -11,6 +13,7 @@
 #include "engine/GeneratorCatalog.h"
 #include "engine/FlStudio.h"
 #include "ui/BrowserComponent.h"
+#include "core/SlicexInstrument.h"
 
 #include "core/RackOps.h" // (round 190rs: newChannelInsert)
 #include "core/UserFolders.h"
@@ -42,6 +45,7 @@
 #include "engine/SampleLibrary.h"
 #include "core/ValueMath.h"
 #include "core/Vfx.h"
+#include "platform/OsClipboardFiles.h" // (issue #366, round 190tp)
 #include "platform/Paths.h"
 #include "platform/CrashGuard.h"
 #include "core/FolderWatcher.h"
@@ -85,6 +89,7 @@
 #include "ui/AutomationUi.h"
 #include "ui/RemoteControl.h"
 #include "ui/ChannelRackComponent.h"
+#include "ui/ChannelSettings.h" // round 190ta: openInNewChannelHandler
 #include "ui/MixerComponent.h"
 #include "ui/SoundFontEditor.h"
 #include "ui/SamplerImportUi.h"
@@ -107,7 +112,7 @@ bool isAudio (const juce::File& f)
 
 bool isListed (const juce::File& f)
 {
-    return f.hasFileExtension ("wav;flac;ogg;mp3;aif;aiff;wv;ncw;mid;midi;lynx;flp;als;flm;fst;sf2;sf3;sfz;dwp;dwb;gig;mod;xm;s3m;it");
+    return f.hasFileExtension ("wav;flac;ogg;mp3;aif;aiff;wv;ncw;mid;midi;lynx;flp;als;flm;fst;sf2;sf3;sfz;dwp;dwb;gig;nki;mod;xm;s3m;it");
 }
 
 constexpr int maxResults = 500;
@@ -181,7 +186,7 @@ Icon iconFor (const juce::File& f, bool folder)
         return Icon::pianoRoll;
     if (f.hasFileExtension ("lynx;flp;als;flm"))
         return Icon::project;
-    if (f.hasFileExtension ("fst;sf2;sf3;sfz;lynxpreset;fxp;fxb;vstpreset;adv;adg;dwp;dwb;gig")) // (round 190hr: Live device / rack presets; round 190ii: sampler instruments)
+    if (f.hasFileExtension ("fst;sf2;sf3;sfz;lynxpreset;fxp;fxb;vstpreset;adv;adg;dwp;dwb;gig;nki")) // (round 190hr: Live device / rack presets; round 190ii: sampler instruments; 190sx: Kontakt)
         return Icon::preset;
     return Icon::file;
 }
@@ -219,7 +224,7 @@ juce::String rowHint (const juce::File& f, bool folder, bool expanded)
     if (f.hasFileExtension ("sf2;sf3;sfz"))
         return tr ("SoundFont: [LMB] preview its first preset  [2xLMB] new LYNX Soundfont channel (or into the selected one)  drag to the Channel Rack");
     if (isSamplerInstrumentFile (f))
-        return tr ("Sampler instrument (DirectWave, GigaStudio): [2xLMB] new DirectWave channel  [Enter] into the selected DirectWave channel  "
+        return tr ("Sampler instrument (DirectWave, GigaStudio, Kontakt): [2xLMB] new DirectWave channel  [Enter] into the selected DirectWave channel  "
                    "drag to the Channel Rack");
     return {};
 }
@@ -859,7 +864,8 @@ public:
     }
 
     // The parameters an effect / generator entry lists (FL: every parameter of the plugin, a knob icon each): a native
-    // effect's own, a hosted plugin's. Native generators list none here (their controls live in their windows).
+    // effect's own, a hosted plugin's. Native generators list none here (their controls live in their windows), except
+    // Slicex's masters (round 190ti: FL's Browse parameters on Slicex, live check 11-30; FL's names and numbers).
     static std::vector<std::pair<AutomationTarget, juce::String>> parametersOf (AudioEngine& engine, const projectcontents::Item& item)
     {
         std::vector<std::pair<AutomationTarget, juce::String>> out;
@@ -881,6 +887,10 @@ public:
                     out.push_back ({ { AutomationTargetKind::effectParam, item.index, item.slot, i }, tr (info.params[(std::size_t) i].name) });
             }
         }
+        else if (item.kind == projectcontents::Kind::generator && item.index >= 0 && item.index < (int) song.channels.size()
+                 && song.channels[(std::size_t) item.index].instrument == InstrumentKind::slicex)
+            for (const auto& p : slicex::automationParams())
+                out.push_back ({ { AutomationTargetKind::channelParam, item.index, 0, p.index }, juce::String::fromUTF8 (p.name.c_str()) });
         else if (item.kind == projectcontents::Kind::generator && item.index >= 0 && item.index < (int) song.channels.size()
                  && song.channels[(std::size_t) item.index].instrument == InstrumentKind::plugin)
             if (auto* p = dynamic_cast<PluginInstrument*> (engine.getChannelInstrument (item.index).get()))
@@ -1970,6 +1980,14 @@ public:
         repaint();
     }
 
+    // issue #366 (round 190tp): Ctrl+V's files, dropped on the selected row (its folder, or the folder of the selected file)
+    void pasteFiles (const juce::StringArray& files)
+    {
+        const juce::ScopedValueSetter<bool> pastingNow (pasting, true);
+        filesDropped (files, 0, juce::jmax (0, selected) * rowHeight + rowHeight / 2);
+    }
+    bool pasting = false;
+
     void filesDropped (const juce::StringArray& files, int, int y) override
     {
         dropRow = -1;
@@ -1984,7 +2002,7 @@ public:
         const auto row = dropFolderRow (y);
         if (row < 0)
         {
-            browser.showNote (tr ("Drop the files on a folder to copy them there"));
+            browser.showNote (pasting ? tr ("Select a folder to paste the files into") : tr ("Drop the files on a folder to copy them there"));
             return;
         }
         auto* folderNode = rows[(std::size_t) row];
@@ -2031,6 +2049,8 @@ public:
     void mouseMove (const juce::MouseEvent& e) override
     {
         setHovered (rowAt (e.y));
+        // round 190tb (capture C3): FL's Browser shows the pointing hand over its entries (folders, files, plugins)
+        setMouseCursor (hovered >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
         // round 190iz: the hover star lights under the mouse (only its box repaints)
         if (const auto over = starBox (hovered).contains (e.getPosition()); over != overStar)
         {
@@ -2663,7 +2683,7 @@ private:
                         projectcontents::Item item;
                         item.kind = projectcontents::Kind::automation; // (unused for history rows)
                         item.index = i;
-                        item.name = tr (l.text, { juce::String::fromUTF8 (l.arg.c_str()) }).toStdString();
+                        item.name = ui::undoStepName (l, true).toStdString(); // (round 190td: FL / Live / LYNX names)
                         auto& node = add (std::move (item), Icon::undo, juce::Colour());
                         node.history = true;
                         node.current = i == at;
@@ -2701,7 +2721,8 @@ private:
                                         : item.colour != 0                               ? juce::Colour (item.colour)
                                                                                          : juce::Colour();
                     const auto selected = engine != nullptr && engine->getSelectedChannel() == item.index;
-                    const auto plugin = channel.instrument == InstrumentKind::plugin;
+                    // (round 190ti: Slicex lists its masters, as FL's Browse parameters)
+                    const auto plugin = channel.instrument == InstrumentKind::plugin || channel.instrument == InstrumentKind::slicex;
                     // (round 190oa, DF-109: FL draws generator plugins' pictures; sample / audio clip channels are text)
                     auto picture = engine != nullptr && ! countOnly && ! projectcontents::playsSampleFile (channel.instrument)
                                        ? entryPicture (song, item, &gens (*engine))
@@ -3069,7 +3090,7 @@ private:
             if (! n.pluginKey.empty()) // FL's renamed plugins (issue #11): "1_EQ" is then picked by typing 1 on an empty slot
             {
                 menu.addSeparator();
-                menu.addItem (tr ("Rename...") + "\tF2", [safe, key = n.pluginKey, original = n.original] {
+                menu.addItem (tr ("Rename...") /* (round 190ta: no key, F2 is FL's Find previous) */, [safe, key = n.pluginKey, original = n.original] {
                     if (safe != nullptr)
                         safe->renamePlugin (key, original);
                 });
@@ -3432,7 +3453,11 @@ class BrowserComponent::TabBar final : public juce::Component,
                                        public juce::TooltipClient
 {
 public:
-    explicit TabBar (BrowserComponent& b) : browser (b) { setRepaintsOnMouseActivity (true); }
+    explicit TabBar (BrowserComponent& b) : browser (b)
+    {
+        setRepaintsOnMouseActivity (true);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor); // round 190tb (capture C3): FL's Browser buttons show the hand
+    }
 
     static constexpr int preferredHeight = 32;
 
@@ -4080,8 +4105,7 @@ BrowserComponent::BrowserComponent (AudioEngine& e, Role r)
     });
     focusWatcher = std::make_unique<FocusWatcher> (*this);
 
-    // (round 190oo CS-22: Live's short placeholder; the syntax example is in the hint below, it was cut at every width)
-    searchBox.setTextToShowWhenEmpty (tr ("Search (Ctrl+F)"), theme::colour::textDisabled);
+    refreshKeyTexts(); // (issue #393: "Search (⌘F)" on a Mac)
     searchBox.setComponentID ("browser.search"); // (round 190pl: --demo)
     searchBox.addListener (this);
     searchBox.setEscapeAndReturnKeysConsumed (true);
@@ -5041,7 +5065,7 @@ private:
             auto detail = e.path;
             if (e.empty)
                 detail = tr ("nothing to list under the filter") + "  ·  " + detail;
-            g.drawFittedText (detail, area, juce::Justification::topLeft, 1, 0.9f);
+            g.drawFittedText (detail, area, juce::Justification::topLeft, 1, 1.0f);
         }
 
         void mouseUp (const juce::MouseEvent& e) override
@@ -5151,8 +5175,46 @@ void BrowserComponent::showViewMenu()
 juce::PopupMenu BrowserComponent::buildViewMenu()
 {
     juce::PopupMenu menu;
-    addViewItems (menu);
     juce::Component::SafePointer<BrowserComponent> safe (this);
+    {
+        // round 190ta (the 0.1.33 REA gap-hunt): FL's Browser options menu starts with "Search", "Navigation history",
+        // "Actions" and "Structure" (FL's DFM BrowserMenu, rea190bk/areas/edisontools.tsv edisontools-0441..0470); LYNX
+        // had them as keys and palette actions only. Each item runs the key map's action, so a remapped key shows here.
+        const auto key = [] (const char* id) {
+            const auto text = PlaylistComponent::shortcutText != nullptr ? PlaylistComponent::shortcutText (id) : juce::String();
+            return text.isNotEmpty() && ! text.startsWithChar ('\t') ? "\t" + text : text;
+        };
+        const auto run = [safe] (int what) {
+            return [safe, what] {
+                if (safe == nullptr)
+                    return;
+                switch (what)
+                {
+                    case 0: safe->findMatch (-1); break;
+                    case 1: safe->findMatch (1); break;
+                    case 2: safe->walkHistory (-1); break;
+                    case 3: safe->walkHistory (1); break;
+                    case 4: safe->step (-1, true); break;
+                    case 5: safe->step (1, true); break;
+                    default: safe->collapseStructure(); break;
+                }
+            };
+        };
+        menu.addSectionHeader (tr ("Search"));
+        const auto searching = effectiveQuery().isNotEmpty(); // (FL greys both without a search: capture details11_190oa fl-browser-menu.png)
+        menu.addItem (tr ("Find previous") + key ("browser.findPrevious"), searching, false, run (0));
+        menu.addItem (tr ("Find next") + key ("browser.findNext"), searching, false, run (1));
+        menu.addSectionHeader (tr ("Navigation history"));
+        menu.addItem (tr ("Previous") + key ("browser.historyBack"), run (2));
+        menu.addItem (tr ("Next") + key ("browser.historyForward"), run (3));
+        menu.addSectionHeader (tr ("Actions"));
+        menu.addItem (tr ("Send previous to selected channel") + key ("browser.swapPrevious"), run (4));
+        menu.addItem (tr ("Send next to selected channel") + key ("browser.swapNext"), run (5));
+        menu.addSectionHeader (tr ("Structure"));
+        menu.addItem (tr ("Collapse structure") + key ("browser.collapseAll"), run (6));
+        menu.addSectionHeader (tr ("Content"));
+    }
+    addViewItems (menu);
     menu.addSeparator();
     // round 190ce (the reference's preview switch): off = a selected file is shown, not played; Play on the strip plays it
     menu.addItem (tr ("Preview files when they are selected"), true, autoPreview, [safe] {
@@ -5821,6 +5883,15 @@ void BrowserComponent::fileDragExit (const juce::StringArray&)
     repaint();
 }
 
+bool BrowserComponent::pasteSystemFiles()
+{
+    const auto files = osclip::filesToPaste (false, [] (const juce::String& f) { return juce::File (f).exists(); });
+    if (files.isEmpty() || tree == nullptr)
+        return false;
+    tree->pasteFiles (files);
+    return true;
+}
+
 void BrowserComponent::filesDropped (const juce::StringArray& files, int, int)
 {
     folderDragOver = false;
@@ -6114,6 +6185,18 @@ juce::PopupMenu BrowserComponent::buildFileMenu (const juce::File& file)
         menu.addItem (tr ("Send to the Playlist as an audio clip"), onSendToPlaylist != nullptr, false, [this, file] { onSendToPlaylist (file); });
         menu.addSeparator();
         menu.addItem (tr ("Edit in the audio editor..."), [this, file] { openAudioEditor (engine, file); });
+        // round 190ta (the 0.1.33 REA gap-hunt, REA round 143 B3: FL's sample menu "Open in new sampler / Granulizer / Slicer /
+        // Slicex channel", after the editors): the channel settings menu's items, through the same handler
+        menu.addSeparator();
+        for (const auto& [text, kind] : { std::pair { TR_NOOP ("Open in new sampler channel"), InstrumentKind::sampler },
+                                          { TR_NOOP ("Open in new Fruity Granulizer channel"), InstrumentKind::granulizer },
+                                          { TR_NOOP ("Open in new Fruity Slicer channel"), InstrumentKind::fruityslicer },
+                                          { TR_NOOP ("Open in new Slicex channel"), InstrumentKind::slicex } })
+            menu.addItem (tr (text), file.existsAsFile() && openInNewChannelHandler() != nullptr, false, [file, kind = kind] {
+                if (openInNewChannelHandler())
+                    openInNewChannelHandler() (file, kind);
+            });
+        menu.addSeparator();
         // FL's Sounds tab menu: "Open/Edit in...", then "Find similar samples" (FL asks FL Cloud; LYNX looks through
         // the Browser's own folders, round 190as)
         if (! file.hasFileExtension ("speech"))
@@ -6139,6 +6222,14 @@ juce::PopupMenu BrowserComponent::buildFileMenu (const juce::File& file)
                                     && song.channels[(std::size_t) selected].instrument == InstrumentKind::soundfont;
         menu.addItem (tr ("Open in a new channel"), [this, file] { openSoundFontFile (engine, file); });
         menu.addItem (tr ("Send to the selected channel"), selectedIsFont, false, [this, file, selected] { openSoundFontFile (engine, file, selected); });
+        if (opensAsDirectWaveProgram (file))
+        {
+            // round 190sx (issue #149): a preset as a DirectWave program (FL's DirectWave opens .sf2 files too)
+            const auto selectedIsDw = selected >= 0 && selected < (int) song.channels.size()
+                                      && song.channels[(std::size_t) selected].instrument == InstrumentKind::directwave;
+            menu.addItem (tr ("Open in DirectWave"), [this, file] { openSamplerInstrumentFile (engine, file); });
+            menu.addItem (tr ("Send to the selected DirectWave"), selectedIsDw, false, [this, file, selected] { openSamplerInstrumentFile (engine, file, selected); });
+        }
     }
     else if (isSamplerInstrumentFile (file))
     {
@@ -6303,7 +6394,7 @@ void BrowserComponent::setSearchForSnapshot (const juce::String& text)
         for (const auto& path : answer->second.paths)
             found.addIfNotAlreadyThere (juce::File (juce::String::fromUTF8 (path.c_str())));
     }
-    results->setFiles (found, scope, found.isEmpty() ? tr ("Nothing found for \"{0}\".", { text }) : juce::String());
+    results->setFiles (found, scope, found.isEmpty() ? nothingFoundText (text) : juce::String());
     if (! found.isEmpty())
         results->select (0, false);
 }
@@ -6642,7 +6733,7 @@ void BrowserComponent::runSearch (bool quiet)
     {
         auto found = FileTree::projectMatches (engine.getSong(), query);
         const auto none = found.empty();
-        results->setNodes (std::move (found), none ? tr ("Nothing found for \"{0}\".", { query }) : juce::String());
+        results->setNodes (std::move (found), none ? nothingFoundText (query) : juce::String());
         return;
     }
 
@@ -6651,7 +6742,7 @@ void BrowserComponent::runSearch (bool quiet)
     {
         // round 190ce: no folder to search, but the collections are still searched by their names
         const auto tagged = collectionMatches (query);
-        results->setFiles (tagged, {}, tagged.isEmpty() ? tr ("Nothing found for \"{0}\".", { query }) : juce::String());
+        results->setFiles (tagged, {}, tagged.isEmpty() ? nothingFoundText (query) : juce::String());
         return;
     }
 
@@ -6669,6 +6760,15 @@ void BrowserComponent::runSearch (bool quiet)
                                                       safe->searchAnswered (r, query, scope);
                                               });
                                           });
+}
+
+// Round 190td (QUEUE 0.1.33 item 78): the empty result's text. Live 12.4 shows "No Results" in its Browser (capture L2 of
+// round 190tb): the Clip-launch layout says it so; the other layouts keep LYNX's sentence (FL shows an empty list).
+juce::String BrowserComponent::nothingFoundText (const juce::String& query)
+{
+    if (layoutstyle::current() == layoutstyle::Style::clipLaunch)
+        return tr ("No Results");
+    return tr ("Nothing found for \"{0}\".", { query });
 }
 
 juce::Array<juce::File> BrowserComponent::collectionMatches (const juce::String& query) const
@@ -6701,7 +6801,7 @@ void BrowserComponent::searchAnswered (const search::SearchResult& r, const juce
     const auto scroll = resultsView->getViewPosition();
     results->setFiles (found, scope,
                        found.isEmpty() ? (r.partial ? tr ("Indexing the folders... nothing found for \"{0}\" yet.", { query })
-                                                    : tr ("Nothing found for \"{0}\".", { query }))
+                                                    : nothingFoundText (query))
                                        : juce::String());
     if (selected != juce::File())
         if (const auto row = found.indexOf (selected); row >= 0)
@@ -7009,6 +7109,11 @@ void BrowserComponent::noteLocation (const juce::File& folder)
     if (locations.size() > 64)
         locations.erase (locations.begin());
     historyAt = (int) locations.size() - 1;
+}
+
+void BrowserComponent::collapseStructure()
+{
+    tree->collapseAll();
 }
 
 bool BrowserComponent::walkHistory (int delta)
@@ -7866,6 +7971,12 @@ void BrowserComponent::savePrefs() const
     prefsFile().getParentDirectory().createDirectory();
     safewrite::replaceWithText (prefsFile(), text);
 }
+void BrowserComponent::refreshKeyTexts()
+{
+    // (round 190oo CS-22: Live's short placeholder; the syntax example is in the hint below, it was cut at every width)
+    searchBox.setTextToShowWhenEmpty (trKeys ("Search ({0})", { ui::keytext::action ("browser.search") }), theme::colour::textDisabled);
+}
+
 #include "ui/BrowserQol190qiParts.inc" // round 190qi: the parts that need the tree
 #include "ui/LoopBrowserParts.inc" // round gaps190kf
 } // namespace lynx

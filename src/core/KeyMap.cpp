@@ -1,4 +1,5 @@
 #include "core/KeyMap.h"
+#include "core/KeyText.h"
 #include "core/ModifierMap.h"
 
 #include <algorithm>
@@ -70,6 +71,8 @@ std::vector<Action> makeActions()
         { "view.audioEditor", TR_NOOP ("Open the audio editor"), Context::global, {} },
         { "view.tempoTapper", TR_NOOP ("Tempo tapper (tap the tempo)"), Context::global, { chord (f5, ctrl) } },
         { "view.sampleBrowser", TR_NOOP ("Sample browser (separate window)"), Context::global, {} },
+        // round 190tj (issue #358, LYNX's own; FL has no Notes window, so no key by default)
+        { "view.notes", TR_NOOP ("Show or hide the Notes window (project, track, insert, marker and clip notes)"), Context::global, {} },
         // round 177d (an FL wishlist item): solo the selected channel from any window, no key by default (bind one in
         // the shortcut editor); again = every channel plays (FL's channel solo)
         { "channel.soloSelected", TR_NOOP ("Solo the selected channel (from any window)"), Context::global, {} },
@@ -168,6 +171,9 @@ std::vector<Action> makeActions()
         // issue #286 (round 190rc, LYNX extra; FL's File menu has no such item): the saved project's folder in the file
         // manager. No default key
         { "file.openProjectFolder", TR_NOOP ("Open the project's folder in the file manager"), Context::global, {} },
+        // issue #366 (round 190tp, LYNX's own): File › Import › Audio file... No default key: Insert is FL's "Slice clip at
+        // the mouse" in the Playlist (FL 2026's shortcut list)
+        { "file.importAudio", TR_NOOP ("Import audio file..."), Context::global, {} },
         // FL's File › Recent projects: Alt+1 … Alt+0 open the ten most recent (FL manual, File menu; round 190ih)
         { "file.recent1", TR_NOOP ("Open recent project 1"), Context::global, { chord ('1', alt) } },
         { "file.recent2", TR_NOOP ("Open recent project 2"), Context::global, { chord ('2', alt) } },
@@ -184,6 +190,10 @@ std::vector<Action> makeActions()
         { "file.exportMidi", TR_NOOP ("Export a MIDI file"), Context::global, { chord ('M', ctrl | shift) } },
         // FL's File › Export › Master... (FileExportMasterAction, Ctrl+Alt+M; REA round 168e)
         { "file.exportMaster", TR_NOOP ("Export and master the project"), Context::global, { chord ('M', ctrl | alt) } },
+        // issue #378 (round 190uk): FL's Alt+F4, "Close FL Studio" (FL manual, Window navigation: Alt/Opt+F4), as File › Exit:
+        // the save question first. Also the system's Alt+F4 on Windows and Linux (core/OsKeys.h); a detached window's Alt+F4
+        // closes that window only (the system's way)
+        { "file.exit", TR_NOOP ("Exit LYNX SHARE (asks to save the changes first)"), Context::global, { chord (f4, alt) } },
         // FL's Tools › Consolidate playlist selection (EERenderPLSelectionLengthAction Ctrl+Alt+C, EEPLRenderSongLengthAction
         // Ctrl+Shift+Alt+C; REA round 168e)
         { "tools.consolidateSelection", TR_NOOP ("Consolidate playlist selection (from selection start)"), Context::global, { chord ('C', ctrl | alt) } },
@@ -219,6 +229,9 @@ std::vector<Action> makeActions()
         { "rack.selectAll", TR_NOOP ("Select all channels"), Context::channelRack, { chord ('A', ctrl) } },
         { "rack.clone", TR_NOOP ("Clone the selected channels"), Context::channelRack, { chord ('C', alt) } },
         { "rack.deleteSelected", TR_NOOP ("Delete the selected channels"), Context::channelRack, { chord (del, alt) } },
+        // issue #390 (round 190ut): the LYNX extras of a multi-selection's knobs and mute switches (core/RackGroup.h); no key
+        { "rack.shiftDragSelection", TR_NOOP ("Channel rack: Shift+drag on a knob moves every selected channel's, on/off (LYNX)"), Context::channelRack, {} },
+        { "rack.selectionControls", TR_NOOP ("Channel rack: knobs and mute switches act on every selected channel, on/off (LYNX)"), Context::channelRack, {} },
         // FL's Edit › Cut / Copy / Paste with the rack focused (REA round 170a §1): the selected channels' steps and notes
         { "rack.cut", TR_NOOP ("Cut the selected channels' steps"), Context::channelRack, { chord ('X', ctrl) } },
         { "rack.copy", TR_NOOP ("Copy the selected channels' steps"), Context::channelRack, { chord ('C', ctrl) } },
@@ -279,6 +292,12 @@ std::vector<Action> makeActions()
         { "pianoRoll.colourSelected", TR_NOOP ("Colour the selected notes with the note colour"), Context::pianoRoll, { chord ('C', alt) } },
         { "pianoRoll.selectByColour", TR_NOOP ("Select the notes of the same colour"), Context::pianoRoll, { chord ('C', shift) } },
         { "pianoRoll.invertSelection", TR_NOOP ("Invert the note selection"), Context::pianoRoll, { chord ('I', shift) } },
+        // round 190ta (the 0.1.33 REA gap-hunt): FL's editor-wide EESelAroundSelAction / EESelPrevAction / EESelNextAction
+        // (ShortCut 0x400D Ctrl+Enter, 0x4025 Ctrl+Left, 0x4027 Ctrl+Right; the Piano roll's Select menu, pianoroll-0227..0229),
+        // as the Playlist's playlist.selectTimeAround / timePrevious / timeNext
+        { "pianoRoll.selectTimeAround", TR_NOOP ("Select time around selection"), Context::pianoRoll, { chord (enter, ctrl) } },
+        { "pianoRoll.timePrevious", TR_NOOP ("Select previous time"), Context::pianoRoll, { chord (left, ctrl) } },
+        { "pianoRoll.timeNext", TR_NOOP ("Select next time"), Context::pianoRoll, { chord (right, ctrl) } },
         { "pianoRoll.groupNotes", TR_NOOP ("Group the selected notes"), Context::pianoRoll, { chord ('G', shift) } },
         { "pianoRoll.ungroupNotes", TR_NOOP ("Ungroup the selected notes"), Context::pianoRoll, { chord ('G', alt) } },
         { "pianoRoll.zoomIn", TR_NOOP ("Zoom in"), Context::pianoRoll, { chord (pageUp) } },
@@ -295,6 +314,11 @@ std::vector<Action> makeActions()
         { "pianoRoll.quickQuantize", TR_NOOP ("Quick quantize (starts and lengths)"), Context::pianoRoll, { chord ('Q', ctrl) } },
         { "pianoRoll.quantizeStarts", TR_NOOP ("Quantize starts"), Context::pianoRoll, { chord ('Q', shift) }, true },
         { "pianoRoll.quantizeHalf", TR_NOOP ("Quantize starts 50% (halfway to the grid)"), Context::pianoRoll, {} },
+        // FL's Edit › "Discard lengths" Shift+D (EEDiscLengthAction, ShortCut 8260; live check round 190tc: the selected
+        // notes, all when none is selected, become notes of no length — FL's pills, core/NoLength.h). LYNX's own "Shrink to
+        // grid" had Shift+D before: it stays, with no key (QUEUE-0.1.33 item 59, coordinator 11-30)
+        { "pianoRoll.discardLengths", TR_NOOP ("Discard lengths"), Context::pianoRoll, { chord ('D', shift) } },
+        { "pianoRoll.shrinkToGrid", TR_NOOP ("Shrink to grid"), Context::pianoRoll, {} },
         { "pianoRoll.follow", TR_NOOP ("Follow the playhead (auto scrolling) on/off"), Context::pianoRoll, {} },
         // FL's piano roll splitter (round 190fz, its hint "Right-click / shift+enter for alternate size"): the event
         // editor swaps with its alternate size (folded away by default) and back
@@ -305,6 +329,8 @@ std::vector<Action> makeActions()
         { "pianoRoll.backgroundWave", TR_NOOP ("Background waveform on/off"), Context::pianoRoll, { chord ('N', alt) } },
         { "pianoRoll.showChordName", TR_NOOP ("Show chord name for selection on/off"), Context::pianoRoll, {} },
         { "pianoRoll.songBarsRuler", TR_NOOP ("Piano roll ruler: song bars on/off"), Context::pianoRoll, {} },
+        // PR #384 (round 190up): the LYNX extra "Shift selects with the Draw tool too, and only adds"
+        { "pianoRoll.shiftSelectsInDraw", TR_NOOP ("Piano roll: Shift selects with the Draw tool too, and only adds, on/off (LYNX)"), Context::pianoRoll, {} },
         { "pianoRoll.stackedLanes", TR_NOOP ("Piano roll: stacked controller lanes on/off (LYNX)"), Context::pianoRoll, {} }, // round 190on (P10)
         { "pianoRoll.selectRandomOne", TR_NOOP ("Select one at random"), Context::pianoRoll, { chord ('R', shift) }, true },
         { "pianoRoll.selectRandomMore", TR_NOOP ("Select more at random"), Context::pianoRoll, { chord ('M', shift) }, true },
@@ -360,21 +386,31 @@ std::vector<Action> makeActions()
         { "pianoRoll.deselect", TR_NOOP ("Deselect (notes and time)"), Context::pianoRoll, { chord ('D', ctrl) } },
         { "pianoRoll.muteNotes", TR_NOOP ("Mute the selected notes (all when none is selected)"), Context::pianoRoll, { chord ('M', alt) } },
         { "pianoRoll.unmuteNotes", TR_NOOP ("Unmute the selected notes (all when none is selected)"), Context::pianoRoll, { chord ('M', shift | alt) } },
-        { "pianoRoll.transposeUp", TR_NOOP ("Transpose up (the selected notes, a semitone)"), Context::pianoRoll, { chord (up, shift), chord (up) } },
-        { "pianoRoll.transposeDown", TR_NOOP ("Transpose down (the selected notes, a semitone)"), Context::pianoRoll, { chord (down, shift), chord (down) } },
+        { "pianoRoll.transposeUp", TR_NOOP ("Transpose up (the selected notes, a semitone)"), Context::pianoRoll, { chord (up, shift) } },
+        { "pianoRoll.transposeDown", TR_NOOP ("Transpose down (the selected notes, a semitone)"), Context::pianoRoll, { chord (down, shift) } },
         { "pianoRoll.octaveUp", TR_NOOP ("Transpose one octave up (the selected notes)"), Context::pianoRoll, { chord (up, ctrl) } },
         { "pianoRoll.octaveDown", TR_NOOP ("Transpose one octave down (the selected notes)"), Context::pianoRoll, { chord (down, ctrl) } },
-        { "pianoRoll.shiftLeft", TR_NOOP ("Shift left (the selected notes, one grid step)"), Context::pianoRoll, { chord (left, shift), chord (left) } },
-        { "pianoRoll.shiftRight", TR_NOOP ("Shift right (the selected notes, one grid step)"), Context::pianoRoll, { chord (right, shift), chord (right) } },
+        { "pianoRoll.shiftLeft", TR_NOOP ("Shift left (the selected notes, one grid step)"), Context::pianoRoll, { chord (left, shift) } },
+        { "pianoRoll.shiftRight", TR_NOOP ("Shift right (the selected notes, one grid step)"), Context::pianoRoll, { chord (right, shift) } },
+        // round 190tb (capture 190tb B3x / A9x, core/ArrowKeys.h): the arrows alone. FL 2026 scrolls the view with them (the
+        // Piano roll three semitones up / down and a few pixels sideways, the Playlist a track up / down); the Clip-launch and
+        // Simple layouts and the LYNX extra "Arrow keys move the selection without Shift" move the selection (the plain
+        // arrows were the transpose / shift actions' second keys since round 167j)
+        { "pianoRoll.arrowUp", TR_NOOP ("Up arrow: scroll up (FL), or transpose the selected notes up"), Context::pianoRoll, { chord (up) } },
+        { "pianoRoll.arrowDown", TR_NOOP ("Down arrow: scroll down (FL), or transpose the selected notes down"), Context::pianoRoll, { chord (down) } },
+        { "pianoRoll.arrowLeft", TR_NOOP ("Left arrow: scroll left (FL), or shift the selected notes left"), Context::pianoRoll, { chord (left) } },
+        { "pianoRoll.arrowRight", TR_NOOP ("Right arrow: scroll right (FL), or shift the selected notes right"), Context::pianoRoll, { chord (right) } },
 
         // Playlist (focused)
         { "playlist.zoomIn", TR_NOOP ("Zoom in"), Context::playlist, { chord (pageUp) } },
         { "playlist.zoomOut", TR_NOOP ("Zoom out"), Context::playlist, { chord (pageDown) } },
-        { "playlist.zoom1", TR_NOOP ("Zoom: one bar"), Context::playlist, { chord ('1', shift) }, true },
-        { "playlist.zoom2", TR_NOOP ("Zoom: four bars"), Context::playlist, { chord ('2', shift) }, true },
-        { "playlist.zoom3", TR_NOOP ("Zoom: sixteen bars"), Context::playlist, { chord ('3', shift) }, true },
-        { "playlist.zoomAll", TR_NOOP ("Zoom to show everything"), Context::playlist, { chord ('4', shift) }, true },
-        { "playlist.zoomSelection", TR_NOOP ("Zoom to the selection"), Context::playlist, { chord ('5', shift) }, true },
+        // round 190so (FL 2026 live check: with the typing keyboard off the plain 1-5 zoom the Playlist as Shift+1-5 do; with it
+        // on they play notes or nothing, so the plain keys are not kept while the typing piano is on)
+        { "playlist.zoom1", TR_NOOP ("Zoom: one bar"), Context::playlist, { chord ('1', shift), chord ('1') }, true },
+        { "playlist.zoom2", TR_NOOP ("Zoom: four bars"), Context::playlist, { chord ('2', shift), chord ('2') }, true },
+        { "playlist.zoom3", TR_NOOP ("Zoom: sixteen bars"), Context::playlist, { chord ('3', shift), chord ('3') }, true },
+        { "playlist.zoomAll", TR_NOOP ("Zoom to show everything"), Context::playlist, { chord ('4', shift), chord ('4') }, true },
+        { "playlist.zoomSelection", TR_NOOP ("Zoom to the selection"), Context::playlist, { chord ('5', shift), chord ('5') }, true },
         // round 190qe (D2-PL8, D2-PL9; LYNX's own, FL has neither, so no key by default: bind one in Manage shortcuts). Shift+5
         // again already goes back from a zoom to the selection
         { "playlist.previousView", TR_NOOP ("Previous view (before the zoom to the selection)"), Context::playlist, {} },
@@ -396,6 +432,12 @@ std::vector<Action> makeActions()
         { "playlist.automationLanes", TR_NOOP ("Automation lanes on/off"), Context::playlist, {} },
         // LYNX extra (round 190iu, issue #186): the wheel scrolls over the track headers and zooms over the arrangement
         { "playlist.wheelZones", TR_NOOP ("Wheel: scroll over the track headers, zoom over the arrangement on/off"), Context::playlist, {} },
+        // LYNX extras (round 190st, issues #314 / #291): unbound, FL's keys stay FL's
+        { "playlist.addStretchMarker", TR_NOOP ("Add a stretch marker at the mouse"), Context::playlist, {} },
+        { "playlist.stretchLonger", TR_NOOP ("Stretch the selected audio clips one grid step longer"), Context::playlist, {} },
+        { "playlist.stretchShorter", TR_NOOP ("Stretch the selected audio clips one grid step shorter"), Context::playlist, {} },
+        { "playlist.stretchLongerFine", TR_NOOP ("Stretch the selected audio clips a tenth of a grid step longer"), Context::playlist, {} },
+        { "playlist.stretchShorterFine", TR_NOOP ("Stretch the selected audio clips a tenth of a grid step shorter"), Context::playlist, {} },
         { "editing.tempTools", TR_NOOP ("Hold a tool key for a temporary tool on/off"), Context::playlist, {} },
         // LYNX extras (round 190jq: issues #191, #191.3, #164)
         { "playlist.pointerClick", TR_NOOP ("Pointer click (a click on an empty spot selects and moves the song position) on/off"), Context::playlist, {} },
@@ -436,9 +478,17 @@ std::vector<Action> makeActions()
         { "playlist.markerSignature", TR_NOOP ("Time markers: Add time signature change..."), Context::playlist, { chord ('T', shift | alt) } },
         { "playlist.markerLoop", TR_NOOP ("Time markers: Place loop"), Context::playlist, { chord ('T', shift) } },
         // FL 2026's Playlist › Edit (round 167k: EEPitchSelectedAudioClipsDown/UpAction, EEReverseSelectedAudioClipsAction)
-        { "playlist.pitchClipsDown", TR_NOOP ("Pitch selected audio clips one semitone down"), Context::playlist, { chord ('7') } },
-        { "playlist.pitchClipsUp", TR_NOOP ("Pitch selected audio clips one semitone up"), Context::playlist, { chord ('8') } },
-        { "playlist.reverseClips", TR_NOOP ("Reverse selected audio clips"), Context::playlist, { chord ('9') } },
+        // round 190so (FL 2026 live check + REA FUN_00e52360 / FUN_00e2d7b0): FL's Playlist takes 7 / 8 / 9 with any modifier and
+        // before the typing keyboard; Ctrl makes the pitch "incremental" (the 1st selected audio clip moves 1 semitone, the
+        // 2nd 2, ...). Alt+7 / 8 / 9 stay FL's recent projects (global).
+        { "playlist.pitchClipsDown", TR_NOOP ("Pitch selected audio clips one semitone down"), Context::playlist, { chord ('7'), chord ('7', shift) }, true, true },
+        { "playlist.pitchClipsUp", TR_NOOP ("Pitch selected audio clips one semitone up"), Context::playlist, { chord ('8'), chord ('8', shift) }, true, true },
+        { "playlist.reverseClips", TR_NOOP ("Reverse selected audio clips"), Context::playlist,
+          { chord ('9'), chord ('9', shift), chord ('9', ctrl), chord ('9', ctrl | shift), chord ('9', ctrl | alt) }, true, true },
+        { "playlist.pitchClipsDownIncremental", TR_NOOP ("Pitch selected audio clips down, one semitone more for each (incremental)"), Context::playlist,
+          { chord ('7', ctrl), chord ('7', ctrl | shift), chord ('7', ctrl | alt) } },
+        { "playlist.pitchClipsUpIncremental", TR_NOOP ("Pitch selected audio clips up, one semitone more for each (incremental)"), Context::playlist,
+          { chord ('8', ctrl), chord ('8', ctrl | shift), chord ('8', ctrl | alt) } },
         { "playlist.quantizeStarts", TR_NOOP ("Quantize the clips' starts"), Context::playlist, { chord ('Q', ctrl) } },
         { "playlist.quantizeHalf", TR_NOOP ("Quantize the clips' starts 50% (halfway to the grid)"), Context::playlist, {} },
         { "playlist.follow", TR_NOOP ("Follow the playhead (auto scrolling) on/off"), Context::playlist, {} },
@@ -490,11 +540,20 @@ std::vector<Action> makeActions()
         { "playlist.shiftRight", TR_NOOP ("Shift the selected clips right (one snap step)"), Context::playlist, { chord (right, shift) } },
         { "playlist.shiftUp", TR_NOOP ("Shift the selected clips up (one track)"), Context::playlist, { chord (up, shift) } },
         { "playlist.shiftDown", TR_NOOP ("Shift the selected clips down (one track)"), Context::playlist, { chord (down, shift) } },
+        // issue #365 (round 190tp, LYNX's own): the selected tracks one place up / down, as the track menu's Move up / down. FL
+        // 2026 has no key for it (Shift+wheel over the headers only) and leaves Alt+Up / Down unused in its Playlist (live
+        // check, docs/analise/REA_rodada190tp.md); FL's Channel rack moves channels with the same keys
+        { "playlist.moveTrackUp", TR_NOOP ("Move the selected tracks up"), Context::playlist, { chord (up, alt) } },
+        { "playlist.moveTrackDown", TR_NOOP ("Move the selected tracks down"), Context::playlist, { chord (down, alt) } },
+        { "playlist.arrowUp", TR_NOOP ("Up arrow: scroll up a track (FL)"), Context::playlist, { chord (up) } }, // (round 190tb)
+        { "playlist.arrowDown", TR_NOOP ("Down arrow: scroll down a track (FL)"), Context::playlist, { chord (down) } },
         // round 190ag (issue #147): FL's editor KeyDown (FUN_00e52360) sends Left / Right with Alt held, with or without
         // Shift, to the same shift as Shift+Left / Right (FUN_00e51730), which then steps by a pixel's worth of ticks
         { "playlist.nudgeLeft", TR_NOOP ("Nudge the selected clips left (fine step, no snap)"), Context::playlist, { chord (left, alt), chord (left, alt | shift) } },
         { "playlist.nudgeRight", TR_NOOP ("Nudge the selected clips right (fine step, no snap)"), Context::playlist, { chord (right, alt), chord (right, alt | shift) } },
         { "playlist.sliceInsertSpace", TR_NOOP ("Slice & insert space"), Context::playlist, { chord (insert, ctrl | alt) } },
+        // FL 2026's Insert in the Playlist (its shortcut list: "Slice Clip at cursor position"; live check round 190tp)
+        { "playlist.sliceAtMouse", TR_NOOP ("Slice the clip under the mouse (at the nearest grid line)"), Context::playlist, { chord (insert) } },
         { "playlist.trimSpace", TR_NOOP ("Trim selection (keep only the time selection)"), Context::playlist, {} },
         // issue #285 (round 190rc, LYNX extra): FL slices with the Slice tool only (no command, no key); Live's Split is
         // Ctrl+E in the Clip-launch layout. No default key, so FL's list stays as it is
@@ -542,13 +601,20 @@ std::vector<Action> makeActions()
         { "browser.previewLive", TR_NOOP ("Preview the selected file (Clip-launch layout)"), Context::browser, { chord (enter, shift) } },
         { "browser.closeFolder", TR_NOOP ("Close the folder (or go to the parent folder)"), Context::browser, { chord (left) } },
         { "browser.openFolder", TR_NOOP ("Open the folder"), Context::browser, { chord (right) } },
-        { "browser.rename", TR_NOOP ("Rename the selected plugin (Plugin database)"), Context::browser, { chord (f2) } },
+        // round 190ta (FL 2026 live check 11-30, rea033_190ta raw/fl-browser-options-menu.png: the Browser's F2 is "Find
+        // previous"): renaming a plugin keeps its action, unbound (FL gives it no key); the coordinator's decision 11-30
+        { "browser.rename", TR_NOOP ("Rename the selected plugin (Plugin database)"), Context::browser, {} },
         // round 190lr (DF-97): FL's "Use (F3) to skip to the next matching item" of a search (Shift+F3: the previous one)
         { "browser.findNext", TR_NOOP ("Next search match"), Context::browser, { chord (f3) } },
-        { "browser.findPrevious", TR_NOOP ("Previous search match"), Context::browser, { chord (f3, shift) } },
+        { "browser.findPrevious", TR_NOOP ("Previous search match"), Context::browser, { chord (f2), chord (f3, shift) } }, // (F2: FL's, round 190ta)
         // round 190lr (DF-96 FL's navigation history; DL-102 Live's Ctrl+[ / Ctrl+])
         { "browser.historyBack", TR_NOOP ("Previous location"), Context::browser, { chord (backspace), chord ('[', ctrl) } },
         { "browser.historyForward", TR_NOOP ("Next location"), Context::browser, { chord (backspace, shift), chord (']', ctrl) } },
+        // round 190ta (the 0.1.33 REA gap-hunt): FL's Browser collapse button, hint "Ctrl+Up Collapse structure" (SBCollapseBtn)
+        { "browser.collapseAll", TR_NOOP ("Collapse structure (close every folder)"), Context::browser, { chord (up, ctrl) } },
+        // issue #366 (round 190tp, LYNX's own; FL 2026's Browser pastes nothing): files copied in the file manager are copied
+        // into the selected folder, as a drop there; with nothing such on the clipboard Ctrl+V does what it did before
+        { "browser.paste", TR_NOOP ("Paste files copied in the file manager into the selected folder"), Context::browser, { chord ('V', ctrl) } },
         // Round 190ce: the Browser's collections with the reference DAW's keys (1-7 put the selected item into a colour
         // collection or take it out, 0 takes it out of all; docs/analise/REA_rodada190ce.md §1). Plain keys: the typing
         // keyboard keeps them while it is on.
@@ -602,6 +668,13 @@ std::vector<Action> makeActions()
 
     for (int i = 0; i < 9; ++i)
         list.push_back ({ patternIds[i], TR_NOOP ("Select pattern {0}"), Context::global, { chord (numpad1 + i) } });
+
+    // round 190so (issue #312, REAPER's number keys; core/MarkerJump.h): no default key (FL 2026 uses the plain digits in its
+    // Playlist); the LYNX extra "Number keys 1-9 jump to time markers" gives them the plain keys
+    static const char* markerIds[] = { "playlist.jumpMarker1", "playlist.jumpMarker2", "playlist.jumpMarker3", "playlist.jumpMarker4", "playlist.jumpMarker5",
+                                       "playlist.jumpMarker6", "playlist.jumpMarker7", "playlist.jumpMarker8", "playlist.jumpMarker9" };
+    for (int i = 0; i < 9; ++i)
+        list.push_back ({ markerIds[i], TR_NOOP ("Jump to time marker {0}"), Context::playlist, {} });
 
     // number keys: mute (plain) / solo (Ctrl) channels 1-10 while the rack has focus
     static const char* muteIds[] = { "rack.mute1", "rack.mute2", "rack.mute3", "rack.mute4", "rack.mute5",
@@ -682,7 +755,8 @@ bool Chord::isPrintable() const noexcept
 
 std::string displayString (const Chord& c)
 {
-    return modmap::keyNames (toString (c), modmap::hostOs());
+    // issue #393 (round 190uv): as the platform's menus write it (macOS: "⇧⌘F"; core/KeyText.h)
+    return keytext::chordLabel (c, keytext::displayOs());
 }
 
 std::string toString (const Chord& c)
@@ -1258,8 +1332,18 @@ int typingpiano::physicalKey (int keyCode, const ScanCodeLookup& scanCodeOf)
     return scanCode > 0 ? usKeyOfScanCode (scanCode) : keyCode;
 }
 
-KeyMap::KeyMap()
+KeyMap::KeyMap() : KeyMap (oskeys::keymapPlatform())
 {
+}
+
+KeyMap::KeyMap (oskeys::Platform p) : plat (p)
+{
+    const auto& list = actions();
+    std::vector<oskeys::ActionKeys> all;
+    all.reserve (list.size());
+    for (const auto& a : list)
+        all.push_back ({ a.id, (int) a.context, &a.defaults });
+    platDefaults = oskeys::platformDefaults (all, p);
     resetToDefaults();
 }
 
@@ -1267,10 +1351,51 @@ void KeyMap::resetToDefaults()
 {
     chords.clear();
     ctrlNTakenByUser = false;
+    movedTaken.clear();
     userSet.assign (actions().size(), 0);
 
     for (std::size_t i = 0; i < actions().size(); ++i)
         chords.push_back (defaultChords (i));
+}
+
+// round 190uk: a key this platform moved to an action (⇧⌘H for Stop sound on a Mac) that one of the user's own bindings
+// already uses in a place that meets the action's stays the user's: the action's default goes without it
+void KeyMap::refreshMoved()
+{
+    const auto& list = actions();
+    std::vector<Chord> taken;
+    for (std::size_t i = 0; i < list.size(); ++i)
+        for (const auto& c : platDefaults[i])
+            if (std::find (list[i].defaults.begin(), list[i].defaults.end(), c) == list[i].defaults.end())
+                for (std::size_t u = 0; u < list.size(); ++u)
+                    if (u != i && userSet[u]
+                        && (list[u].context == list[i].context || list[u].context == Context::global || list[i].context == Context::global)
+                        && std::find (chords[u].begin(), chords[u].end(), c) != chords[u].end()
+                        && std::find (taken.begin(), taken.end(), c) == taken.end())
+                        taken.push_back (c);
+    if (taken == movedTaken)
+        return;
+    std::vector<char> atDefault (list.size());
+    for (std::size_t i = 0; i < list.size(); ++i)
+        atDefault[i] = ! userSet[i] && chords[i] == defaultChords (i);
+    movedTaken = std::move (taken);
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (atDefault[i])
+            chords[i] = defaultChords (i);
+}
+
+bool KeyMap::userBinds (const Chord& c) const
+{
+    if (! c.isValid())
+        return false;
+    for (std::size_t i = 0; i < chords.size(); ++i)
+        if (userSet[i] && std::find (chords[i].begin(), chords[i].end(), c) != chords[i].end())
+        {
+            const auto defaults = defaultChords (i);
+            if (std::find (defaults.begin(), defaults.end(), c) == defaults.end())
+                return true;
+        }
+    return false;
 }
 
 std::vector<Chord> KeyMap::flNewProjectChords()
@@ -1281,19 +1406,27 @@ std::vector<Chord> KeyMap::flNewProjectChords()
 std::vector<Chord> KeyMap::defaultChords (std::size_t index) const
 {
     const auto& a = actions()[index];
+    auto base = platDefaults[index]; // (round 190uk: FL's defaults with the keys this platform keeps moved)
+    if (! movedTaken.empty())
+        base.erase (std::remove_if (base.begin(), base.end(),
+                                    [&] (const Chord& c) {
+                                        return std::find (movedTaken.begin(), movedTaken.end(), c) != movedTaken.end()
+                                               && std::find (a.defaults.begin(), a.defaults.end(), c) == a.defaults.end();
+                                    }),
+                    base.end());
     if (! flFile)
-        return a.defaults;
+        return base;
     const std::string id (a.id);
     if (id == "file.new")
         return flNewProjectChords();
     if (id == "file.saveNewVersion")
     {
-        auto out = a.defaults;
+        auto out = base;
         if (! ctrlNTakenByUser)
             out.insert (out.begin(), Chord { 'N', ctrl });
         return out;
     }
-    return a.defaults;
+    return base;
 }
 
 std::vector<Chord> KeyMap::defaultsFor (const std::string& actionId) const
@@ -1343,9 +1476,25 @@ std::string KeyMap::findFromSecondaryWindow (const Chord& c, bool typingIntoText
     return find (c, Context::global, typingPiano);
 }
 
+// Round 190so: an action of the focused panel marked beforePiano that has chord `c` (FL's Playlist 7 / 8 / 9).
+std::string KeyMap::findBeforePiano (const Chord& c, Context focus) const
+{
+    if (focus == Context::global)
+        return {};
+    const auto& list = actions();
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (list[i].beforePiano && list[i].context == focus && std::find (chords[i].begin(), chords[i].end(), c) != chords[i].end())
+            return list[i].id;
+    return {};
+}
+
 std::string KeyMap::findUserBound (const Chord& c, Context focus, bool typingPiano) const
 {
-    if (! c.isValid() || playsNote (c, typingPiano))
+    if (! c.isValid())
+        return {};
+    if (typingPiano && ! findBeforePiano (c, focus).empty())
+        return {}; // (round 190so: find() gives it to the panel before the typing piano)
+    if (playsNote (c, typingPiano))
         return {};
 
     const auto plainPrintable = c.isPrintable() && (c.mods & (ctrl | alt)) == 0;
@@ -1396,7 +1545,12 @@ std::vector<std::string> KeyMap::shadowedBy (const Chord& c, const std::string& 
 
 std::string KeyMap::find (const Chord& c, Context focus, bool typingPiano) const
 {
-    if (! c.isValid() || playsNote (c, typingPiano))
+    if (! c.isValid())
+        return {};
+    if (typingPiano) // (round 190so) the focused panel's keys that come before the typing piano
+        if (auto first = findBeforePiano (c, focus); ! first.empty())
+            return first;
+    if (playsNote (c, typingPiano))
         return {};
 
     const auto plainPrintable = c.isPrintable() && (c.mods & (ctrl | alt)) == 0;
@@ -1458,6 +1612,8 @@ void KeyMap::setChords (const std::string& actionId, std::vector<Chord> newChord
             chords[i] = std::move (newChords);
             userSet[i] = 1;
         }
+    if (! loading)
+        refreshMoved();
 }
 
 bool KeyMap::loadJson (const std::string& json, std::vector<std::string>* errors)
@@ -1474,6 +1630,8 @@ bool KeyMap::loadJson (const std::string& json, std::vector<std::string>* errors
     if (p.eat ('}'))
         return true;
 
+    int version = 1;
+    std::vector<std::pair<std::string, std::vector<Chord>>> entries;
     for (;;)
     {
         const auto id = p.string();
@@ -1506,7 +1664,9 @@ bool KeyMap::loadJson (const std::string& json, std::vector<std::string>* errors
         else
             return false;
 
-        if (findAction (*id) == nullptr)
+        if (*id == "$keymap")
+            version = values.empty() ? 0 : std::atoi (values.front().c_str());
+        else if (findAction (*id) == nullptr)
             fail ("unknown action: " + *id);
         else
         {
@@ -1518,15 +1678,29 @@ bool KeyMap::loadJson (const std::string& json, std::vector<std::string>* errors
                 else
                     fail ("unreadable key for " + *id + ": " + v);
 
-            setChords (*id, parsed);
+            entries.emplace_back (*id, std::move (parsed));
         }
 
         if (p.eat ('}'))
-            return true;
+            break;
 
         if (! p.eat (','))
             return false;
     }
+
+    // round 190uk: an older file (no "$keymap") that names FL's own default keys for an action whose defaults moved on this
+    // platform: those were the defaults then, not the user's choice; the action keeps this platform's defaults
+    loading = true;
+    for (auto& [id, parsed] : entries)
+    {
+        if (version < fileVersion)
+            if (const auto* a = findAction (id); a != nullptr && parsed == a->defaults && defaultsFor (id) != a->defaults)
+                continue;
+        setChords (id, std::move (parsed));
+    }
+    loading = false;
+    refreshMoved();
+    return true;
 }
 
 std::string KeyMap::toJson() const
@@ -1632,7 +1806,7 @@ std::string KeyMap::overridesJson() const
         if (chords[i] == defaultChords (i))
             continue;
 
-        out += first ? "" : ",\n";
+        out += first ? "  \"$keymap\": \"" + std::to_string (fileVersion) + "\",\n" : ",\n";
         first = false;
         out += "  \"" + std::string (list[i].id) + "\": [";
 
@@ -1704,6 +1878,7 @@ const std::vector<Row>& rows()
         { S::playlist, TR_NOOP ("Drag on the ruler"), {}, TR_NOOP ("Set the loop (right-click clears)") },
         { S::playlist, TR_NOOP ("Right-click a clip name"), {}, TR_NOOP ("Split, make unique...") },
         { S::playlist, TR_NOOP ("Track LED"), {}, TR_NOOP ("Mute the track") },
+        { S::playlist, TR_NOOP ("Drag a track header"), { "playlist.moveTrackUp", "playlist.moveTrackDown" }, TR_NOOP ("Move the track (also with the keys)") }, // (round 190tp)
         { S::playlist, "", { "playlist.selectAll", "playlist.copy", "playlist.cut", "playlist.paste", "playlist.duplicate" }, TR_NOOP ("Edit and duplicate") },
     };
     return list;
@@ -1793,7 +1968,7 @@ std::string keysText (const Row& row, const KeyMap& map, modmap::Os os, const st
         if (keys.empty())
             continue;
         const auto& c = keys.front();
-        auto name = toString (Chord { c.key, none });
+        auto name = keytext::keyName (c.key, os);
         auto it = std::find_if (groups.begin(), groups.end(), [&c] (const Group& g) { return g.mods == c.mods; });
         if (it == groups.end())
         {
@@ -1803,11 +1978,13 @@ std::string keysText (const Row& row, const KeyMap& map, modmap::Os os, const st
         it->names.push_back (name);
     }
 
-    std::string out = gesture != nullptr ? *gesture : std::string (row.gesture);
+    // the gesture with the platform's names (issue #393: macOS's ⌘ / ⌥, core/KeyText.h)
+    std::string out = keytext::platformText (row.gesture, gesture != nullptr ? *gesture : std::string (row.gesture), os);
     for (const auto& g : groups)
     {
-        auto prefix = toString (Chord { 'X', g.mods });
-        prefix.pop_back(); // ("Ctrl+")
+        // the modifiers as the platform writes them ("Ctrl+"; macOS "⌘")
+        auto prefix = keytext::chordLabel (Chord { 'X', g.mods }, os);
+        prefix.pop_back(); // ("Ctrl+X" -> "Ctrl+", "⌘X" -> "⌘")
         std::string keys;
         if (g.names.size() >= 4 && std::all_of (g.names.begin(), g.names.end(), [] (const std::string& n) { return n.size() == 1 && n[0] >= '0' && n[0] <= '9'; }))
             keys = g.names.front() + ".." + g.names.back(); // ("1..0")
@@ -1827,7 +2004,7 @@ std::string keysText (const Row& row, const KeyMap& map, modmap::Os os, const st
         }
         out += (out.empty() ? "" : " / ") + prefix + keys;
     }
-    return modmap::keyNames (out, os);
+    return out;
 }
 } // namespace sheet
 

@@ -10,7 +10,7 @@ The Channel rack lists every instrument (channel) in the project, one per row, a
 ## Make a drum pattern
 
 1. Press `F6` to show the Channel rack.
-2. Click the `+ add channel` box below the last row and pick an instrument from the menu. You can also double-click a sample in the [Browser](/wiki/browser/) to get a new sampler channel.
+2. Click the `+ add channel` box below the last row and pick an instrument from the menu. You can also drag a sample from the [Browser](/wiki/browser/) onto the rack to get a new sampler channel.
 3. Click steps in the channel's row to switch them on. Drag to draw a run of steps.
 4. Right-click a step to erase it.
 5. Press `Space` to play. In Pattern mode the pattern loops.
@@ -37,7 +37,7 @@ The channel menu (right-click the channel's name) has `Fill each 2 steps`, `Fill
 | Part | What it does |
 |---|---|
 | Mute light | Click mutes. `Ctrl`+click or right-click solos. |
-| Pan and volume knobs | Drag or use the wheel. |
+| Pan and volume knobs | Drag or use the wheel. With several channels selected, `Shift`+drag on one of their knobs moves that knob on every selected channel (a LYNX extra, on). |
 | Route box | Drag or wheel picks the Mixer insert. Double-click shows that insert in the Mixer. Right-click takes the next free insert. |
 | Name button | Click opens or closes the channel's editor. `Alt`+click keeps the other editors open. `Ctrl`+click auditions. Drag up or down reorders. Right-click opens the channel menu. |
 | Selector | Click selects one channel. `Ctrl`+click or right-click adds or removes. `Shift`+click selects a range. Double-click selects all. |

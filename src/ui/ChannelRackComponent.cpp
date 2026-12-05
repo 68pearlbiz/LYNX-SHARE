@@ -1,3 +1,5 @@
+#include "ui/MenuCustomUi.h" // round 190tr (#300)
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "core/SelectionRename.h"
 #include "engine/SafeWrite.h"
 #include "core/FlSettings.h"
@@ -46,6 +48,7 @@
 
 #include "engine/Text.h"
 #include "engine/ProjectFile.h"
+#include "platform/OsClipboardFiles.h" // (issue #366, round 190tp)
 #include "platform/Paths.h"
 #include "ui/Dialogs.h"
 #include "ui/HintBar.h"
@@ -583,6 +586,8 @@ void ChannelRackComponent::unzip (int row)
 
 int ChannelRackComponent::graphRow() const
 {
+    if (paintGraphRow != -2) // (round 190sz: inside paint())
+        return paintGraphRow;
     const auto count = (int) engine.getSong().channels.size();
     const auto row = graphLanes && count > 0 ? juce::jlimit (0, count - 1, engine.getSelectedChannel()) : -1;
     return row >= 0 && isShown (row) && ! isZipped (row) ? row : -1;
@@ -1081,6 +1086,7 @@ void ChannelRackComponent::paintKeycap (juce::Graphics& g, juce::Rectangle<int> 
 void ChannelRackComponent::paint (juce::Graphics& g)
 {
     const uitrace::Scope trace ("ChannelRackComponent paint", true, g.getClipBounds());
+    const juce::ScopedValueSetter<int> graphOnce (paintGraphRow, graphRow()); // (round 190sz: read once per paint)
     using namespace theme::colour;
     g.fillAll (bg2);
 
@@ -2080,6 +2086,8 @@ ui::ValueSpec ChannelRackComponent::specFor (Area area, int row) const
     {
         auto spec = ui::percentSpec (name + " - " + tr ("Volume"), 0.78);
         spec.target = AutomationTarget { AutomationTargetKind::channelVolume, row };
+        spec.flWheelStep = 0.03; // (round 190td, capture F3: FL's channel volume knob, 3 % a notch, Ctrl 2 %, Shift 6 %)
+        spec.flWheelFine = 2.0 / 3.0;
         return spec;
     }
 
@@ -2104,7 +2112,8 @@ ui::ValueSpec ChannelRackComponent::specFor (Area area, int row) const
         const auto digits = t.retainCharacters ("0123456789");
         return digits.isEmpty() ? std::nullopt : std::optional<double> (digits.getDoubleValue());
     };
-    return ui::digitWheel (spec); // FL's channel rack mixer-track digiwheel (round 168s)
+    spec.flWheelStop = (double) mixerops::lastInsert (engine.getSong()); // (round 190tv: FL's Alt+wheel stops at the last insert)
+    return ui::digitWheel (spec); // FL's channel rack mixer-track digiwheel (round 168s; its drag and wheel: round 190tv)
 }
 
 double ChannelRackComponent::valueOf (Area area, int row) const
@@ -2134,10 +2143,28 @@ void ChannelRackComponent::setValue (Area area, int row, double value)
     if (row < 0 || row >= (int) engine.getSong().channels.size())
         return;
 
+    // issue #390 (round 190ut): during a drag of a selected channel's knob the other selected channels follow, each by the
+    // same amount (the Mixer's faders of a multi-selection move the same way)
+    std::vector<std::pair<int, float>> group;
+    if (knobDrag == area && knobRow == row && ! knobGroup.empty())
+    {
+        const auto spec = specFor (area, row);
+        knobGroup.follow (value, spec.minimum, spec.maximum, [&group] (int c, double v) { group.push_back ({ c, (float) v }); });
+    }
     if (area == Area::pan)
-        engine.editLevels ([row, v = (float) value] (Song& s) { s.channels[(std::size_t) row].pan = v; });
+        engine.editLevels ([row, v = (float) value, group] (Song& s) {
+            s.channels[(std::size_t) row].pan = v;
+            for (const auto& [c, gv] : group)
+                if (c < (int) s.channels.size())
+                    s.channels[(std::size_t) c].pan = gv;
+        });
     else if (area == Area::volume)
-        engine.editLevels ([row, v = (float) value] (Song& s) { s.channels[(std::size_t) row].volume = v; });
+        engine.editLevels ([row, v = (float) value, group] (Song& s) {
+            s.channels[(std::size_t) row].volume = v;
+            for (const auto& [c, gv] : group)
+                if (c < (int) s.channels.size())
+                    s.channels[(std::size_t) c].volume = gv;
+        });
     else if (area == Area::route)
     {
         const auto track = juce::roundToInt (value);
@@ -2217,6 +2244,13 @@ void ChannelRackComponent::mouseMove (const juce::MouseEvent& e)
     const auto area = areaAt (e.x, e.y, row);
     const auto step = area == Area::grid || area == Area::lane || area == Area::autoStep ? (e.x - gridLeft()) / stepWidth : -1;
     setHover (area, row, step >= 0 && step < (area == Area::grid || area == Area::autoStep ? shownSteps() : numSteps()) ? step : -1);
+    // round 190tb (capture C1): FL's pointers over the rack — the pointing hand on the channel button, the mute LED and the
+    // "+" row, the up-down arrow on the mixer track number (drag it to route); the knobs, steps and selectors keep the arrow
+    if (! nameDragged && ! autoNameDragged)
+        setMouseCursor (area == Area::name || area == Area::mute || area == Area::addRow || area == Area::autoName || area == Area::autoMute
+                            ? juce::MouseCursor::PointingHandCursor
+                        : area == Area::route ? juce::MouseCursor::UpDownResizeCursor
+                                              : juce::MouseCursor::NormalCursor);
 }
 
 void ChannelRackComponent::mouseExit (const juce::MouseEvent&)
@@ -2453,7 +2487,7 @@ void ChannelRackComponent::cloneSelected()
     auto rows = engine.getSelectedChannels();
     std::vector<int> clones;
 
-    engine.editSong ([&] (Song& s) {
+    engine.editSong (undonames::Action::channelClone, [&] (Song& s) { // (round 190td: FL's "clone channel(s)")
         // from the bottom up, so earlier clones don't shift the rows still to clone
         for (auto it = rows.rbegin(); it != rows.rend(); ++it)
             cloneChannel (s, *it);
@@ -2711,13 +2745,13 @@ void ChannelRackComponent::paintLane (juce::Graphics& g)
         auto name = tr (notetools::stepLevelName (tab, 2));
         for (int size = 1; size >= 0 && juce::GlyphArrangement::getStringWidth (font, name) > r.getWidth() - 6.0f; --size)
             name = tr (notetools::stepLevelName (tab, size));
-        textcache::drawFittedText (g, name, r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+        textcache::drawFittedText (g, name, r.toNearestInt(), juce::Justification::centred, 1, 1.0f);
     }
 
     g.setColour (textDisabled);
     g.setFont (theme::font (theme::type::caption));
     textcache::drawFittedText (g, tr ("Drag: set  ·  Ctrl+drag: scale all  ·  Right-drag: ramp  ·  Alt+click: reset"),
-                      juce::Rectangle<int> (12, lane.getBottom() - 20, gridLeft() - 24, 16), juce::Justification::centredLeft, 1, 0.8f);
+                      juce::Rectangle<int> (12, lane.getBottom() - 20, gridLeft() - 24, 16), juce::Justification::centredLeft, 1, 1.0f);
 
     const auto top = (float) lane.getY() + 6.0f, bottom = (float) lane.getBottom() - 6.0f;
     const auto bipolar = notetools::graphIsBipolar (graphLevel);
@@ -2784,7 +2818,7 @@ void ChannelRackComponent::paintLane (juce::Graphics& g)
                 g.setColour (bg0);
                 g.setFont (theme::font (theme::type::caption));
                 textcache::drawFittedText (g, juce::String (notetools::levelText (level, (float) first.key / 127.0f)), block.toNearestInt(),
-                                           juce::Justification::centred, 1, 0.6f);
+                                           juce::Justification::centred, 1, 1.0f);
             }
             continue;
         }
@@ -2869,7 +2903,7 @@ void ChannelRackComponent::setLaneValue (int step, float value)
 {
     const auto channel = graphRow();
     const auto level = (notetools::Level) graphLevel;
-    engine.editSong ([channel, step, value, level] (Song& s) {
+    engine.editSong (undonames::Action::stepEdit, [channel, step, value, level] (Song& s) {
         auto& p = s.activePattern();
         for (auto i : notesInStep (p, channel, step))
             notetools::setLevelValue (p.notes[(std::size_t) i], level, value);
@@ -2968,6 +3002,7 @@ void ChannelRackComponent::copySelected()
         copy.steps = stepClipboard;
         windowclip::publish (std::move (copy));
     }
+    osclip::noteOwnCopy(); // (issue #366, round 190tp)
 }
 
 void ChannelRackComponent::copyChannels()
@@ -3419,6 +3454,16 @@ void ChannelRackComponent::mouseDown (const juce::MouseEvent& e)
                 toggleSoloLock (row);
             else if (e.mods.isAltDown()) // round 190mv (DE-12): FL's Alt+click = the solo within the channel's filter group
                 engine.editSong ([row] (Song& s) { noteedit::soloChannelInGroup (s, row); });
+            else if (actsOnSelection (row, rackgroup::Control::muteSwitch, false))
+            {
+                // issue #390 (round 190ut, LYNX extra "rack.selectionControls"): every selected channel takes the clicked one's
+                // new state (FL mutes the clicked channel only, raw/c08)
+                engine.editSong ([selected = engine.getSelectedChannels(), mute = ! engine.getSong().channels[(std::size_t) row].muted] (Song& s) {
+                    for (const auto c : selected)
+                        if (c >= 0 && c < (int) s.channels.size())
+                            s.channels[(std::size_t) c].muted = mute;
+                });
+            }
             else
                 toggleMute (row);
             return;
@@ -3454,15 +3499,28 @@ void ChannelRackComponent::mouseDown (const juce::MouseEvent& e)
                 return;
             }
 
+            // issue #390 (round 190ut, LYNX extras, core/RackGroup.h): on a channel of a multi-selection, Shift+drag (on by
+            // default) or, with "rack.selectionControls", the plain drag and the reset click move every selected channel's knob
+            const auto group = area != Area::route && actsOnSelection (row, rackgroup::Control::knob, e.mods.isShiftDown());
             if (ui::isResetClick (e))
             {
-                setValue (area, row, spec.defaultValue);
+                if (group && rackgroup::plainGestures())
+                    for (const auto c : engine.getSelectedChannels())
+                        setValue (area, c, specFor (area, c).defaultValue);
+                else
+                    setValue (area, row, spec.defaultValue);
                 showTip (area, row, true);
                 return;
             }
 
             knobDrag = area;
             knobRow = row;
+            knobGroup.clear();
+            knobGroup.grabbed = valueOf (area, row);
+            if (group)
+                for (const auto c : engine.getSelectedChannels())
+                    if (c != row && c >= 0 && c < (int) song.channels.size())
+                        knobGroup.others.push_back ({ c, valueOf (area, c) });
             drag.begin (e, valueOf (area, row));
             showTip (area, row, false);
             repaint();
@@ -3470,6 +3528,13 @@ void ChannelRackComponent::mouseDown (const juce::MouseEvent& e)
         }
 
         case Area::name:
+            // round 190tb (capture C2): FL's middle-click on the channel button opens "Rename, color and icon" for it
+            if (e.mods.isMiddleButtonDown() && ! e.mods.isLeftButtonDown() && ! e.mods.isRightButtonDown())
+            {
+                selectRows ({ row }, row);
+                rename (row);
+                return;
+            }
             if (flmods::popup (e.mods))
             {
                 if (! std::binary_search (engine.getSelectedChannels().begin(), engine.getSelectedChannels().end(), row))
@@ -3813,7 +3878,17 @@ void ChannelRackComponent::mouseUp (const juce::MouseEvent& e)
         repaint();
 
     knobDrag = Area::none;
+    knobGroup.clear();
     drag.end();
+}
+
+juce::Point<int> ChannelRackComponent::muteSwitchForTests (int row) const { return { muteWidth / 2, rowY (row) + rowHeight / 2 }; }
+juce::Point<int> ChannelRackComponent::panKnobForTests (int row) const { return controlBounds (Area::pan, row).getCentre(); }
+juce::Point<int> ChannelRackComponent::volumeKnobForTests (int row) const { return controlBounds (Area::volume, row).getCentre(); }
+
+bool ChannelRackComponent::actsOnSelection (int row, rackgroup::Control control, bool shift) const
+{
+    return rackgroup::acts (engine.getSelectedChannels(), row, control, shift);
 }
 
 void ChannelRackComponent::mouseDoubleClick (const juce::MouseEvent& e)
@@ -3846,7 +3921,7 @@ void ChannelRackComponent::mouseWheelMove (const juce::MouseEvent& e, const juce
     int row = 0;
     const auto area = areaAt (e.x, e.y, row);
 
-    if (area == Area::pan || area == Area::volume || area == Area::route)
+    if ((area == Area::pan || area == Area::volume || area == Area::route) && ui::wheelTurnsKnobs (e)) // (#302: else it scrolls)
     {
         if (const auto v = ui::wheelValue (valueOf (area, row), e, wheel, specFor (area, row)))
         {
@@ -3912,9 +3987,12 @@ ui::Hint ChannelRackComponent::hintAt (juce::Point<int> p)
         const auto active = knobDrag != Area::none && drag.isActive();
         const auto shownArea = active ? knobDrag : area;
         const auto shownRow = active ? knobRow : row;
-        h = ui::valueHint (specFor (shownArea, shownRow), valueOf (shownArea, shownRow),
-                           shownArea == Area::route ? tr ("[LMB] drag or [Wheel] routes  [2xLMB] show in the Mixer  [RMB] menu (next free insert)")
-                                                    : ui::valueGestures());
+        auto gestures = shownArea == Area::route ? tr ("[LMB] drag or [Wheel] routes  [2xLMB] show in the Mixer  [RMB] menu (next free insert)")
+                                                 : ui::valueGestures();
+        // issue #390 (round 190ut, LYNX extras): a knob of a channel of a multi-selection says what moves the others
+        if (shownArea != Area::route && actsOnSelection (shownRow, rackgroup::Control::knob, true))
+            gestures << "  " << (rackgroup::plainGestures() ? tr ("(every selected channel follows)") : tr ("[Shift][LMB] drag: every selected channel"));
+        h = ui::valueHint (specFor (shownArea, shownRow), valueOf (shownArea, shownRow), gestures);
         return h;
     }
 
@@ -3924,6 +4002,8 @@ ui::Hint ChannelRackComponent::hintAt (juce::Point<int> p)
     {
         case Area::mute:
             h.text = name + " - " + tr ("Click: mute.  Ctrl+click or right-click: solo.  Alt+click: solo within its filter group.  Shift+click: lock the mute state");
+            if (actsOnSelection (row, rackgroup::Control::muteSwitch, false)) // issue #390 (round 190ut, LYNX extra)
+                h.text << "  " << tr ("(every selected channel follows)");
             break;
         case Area::name:
             h.text = name + " - " + tr ("[LMB] open/close the editor  [Alt]+[LMB] keep others open  [Ctrl]+[LMB] audition  [LMB] drag up/down reorders  [RMB] channel menu");
@@ -3971,7 +4051,7 @@ ui::Hint ChannelRackComponent::hintAt (juce::Point<int> p)
             h.text = tr ("Add a channel (or drop audio files on the rack)");
             break;
         case Area::zipped: // round 190mk: FL's hint is the channel's name, its type on the right
-            h.text = name + " - " + tr ("Zipped channel: [RMB] unzip  (Alt+U unzips all)");
+            h.text = name + " - " + trKeys ("Zipped channel: [RMB] unzip  ({0} unzips all)", { ui::keytext::action ("rack.unzipAll") });
             if (row >= 0 && row < (int) song.channels.size())
             {
                 const auto& c = song.channels[(std::size_t) row];
@@ -3990,7 +4070,7 @@ ui::Hint ChannelRackComponent::hintAt (juce::Point<int> p)
             }
             break;
         case Area::laneLevels:
-            h.text = tr ("Graph lane: choose what the bars edit (Ctrl+K hides the lane)");
+            h.text = trKeys ("Graph lane: choose what the bars edit ({0} hides the lane)", { ui::keytext::action ("rack.graphEditor") });
             break;
         case Area::lane:
             h.text = name + " - " + tr ("Graph lane: drag sets the steps, Ctrl+drag scales them all, right-drag draws a ramp, Alt+click resets");
@@ -4026,8 +4106,9 @@ void ChannelRackComponent::applyPaint (const juce::MouseEvent& e)
     lastPaintedStep = step;
     const auto on = paintMode == PaintMode::add;
 
-    // FL: setting a step is silent, stopped or playing (issue #11; Ctrl+click on the channel button auditions it)
-    engine.editSong ([row, step, on, mute = muteRemovedSteps] (Song& s) {
+    // FL: setting a step is silent, stopped or playing (issue #11; Ctrl+click on the channel button auditions it).
+    // FL names the undo step "step seq edit" (round 190td, capture C2)
+    engine.editSong (undonames::Action::stepEdit, [row, step, on, mute = muteRemovedSteps] (Song& s) {
         auto& p = s.activePattern();
         setStep (p, row, step, on, mute);
         // a ghost step of a pattern with a set length: the length grows to the bar holding it (automatic lengths
@@ -4503,14 +4584,20 @@ juce::PopupMenu ChannelRackComponent::buildChannelMenu (int channel)
 
 void ChannelRackComponent::showChannelMenu (int channel)
 {
-    buildChannelMenu (channel).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    auto menu = buildChannelMenu (channel);
+    menuui::apply (menu, "Channel Rack channel"); // round 190tr (#300): the user's menu (Customize › Menus)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
 }
 
 juce::String flEngineName (const natives::InstrumentEngine& e)
 {
     const auto name = juce::String::fromUTF8 (e.name);
     if (! natives::available (e, flStudioAccess()))
+    {
+        if (const auto why = natives::needsText (e.kind); ! why.empty()) // (round 190rh: what is missing, not only that it is)
+            return tr (why.c_str(), { name });
         return tr ("{0} (requires FL Studio)", { name });
+    }
     return e.beta ? tr ("{0} (beta)", { name }) : name;
 }
 
@@ -4960,6 +5047,18 @@ void ChannelRackComponent::importMidiOnChannel (int channel, const juce::File& f
     });
 }
 
+bool ChannelRackComponent::pasteSystemFiles()
+{
+    const auto files = osclip::filesToPaste (! stepClipboard.empty() || windowclip::hasIncoming (crossclipboard::Kind::steps),
+                                             [this] (const juce::String& f) { return isInterestedInFileDrag ({ f }); });
+    if (files.isEmpty())
+        return false;
+    pastingFiles = true;
+    filesDropped (files, -1, -1); // (no row there: new channels, as a drop below the channels)
+    pastingFiles = false;
+    return true;
+}
+
 void ChannelRackComponent::filesDropped (const juce::StringArray& files, int x, int y)
 {
     // round 190rw (Q1): several files dropped at once are one undo step, not one per file
@@ -4975,7 +5074,7 @@ void ChannelRackComponent::filesDropped (const juce::StringArray& files, int x, 
         repaint();
     }
     int row = 0;
-    const auto area = areaAt (x, y, row);
+    const auto area = pastingFiles ? Area::none : areaAt (x, y, row);
     auto target = (area == Area::none || area == Area::addRow || isAutomationArea (area)) ? -1 : row; // (190oo: no channel)
     // round 190oa (DF-101, capture 190oa B1): FL opens a new sample channel's window as it drops, unless Alt is held
     const auto channelsBefore = engine.getSong().channels.size();
@@ -5008,6 +5107,14 @@ void ChannelRackComponent::filesDropped (const juce::StringArray& files, int x, 
             if (! midiDone)
                 importMidiOnChannel (target, file, ! (shiftDropForTests || juce::ModifierKeys::getCurrentModifiersRealtime().isShiftDown()));
             midiDone = true;
+            target = -1;
+            continue;
+        }
+        if (file.hasFileExtension ("sf2;sf3") && target >= 0 && target < (int) engine.getSong().channels.size()
+            && engine.getSong().channels[(std::size_t) target].instrument == InstrumentKind::directwave)
+        {
+            // a SoundFont on a DirectWave channel (round 190sx, issue #149): one of its presets as the channel's program
+            openSamplerInstrumentFile (engine, file, target);
             target = -1;
             continue;
         }

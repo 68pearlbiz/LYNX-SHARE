@@ -42,7 +42,10 @@ inline constexpr std::string_view onSince0132[] = {
     // rollup 0.1.32 step 2 (the owner's policy 11-23): visual only, on from the start
     // (PR #267's "playlist.dimUnselectedTracks" was on here in steps 2-4; round 190ro put it back off: with a track selected
     // its veil cost +17.7 % / +24.5 % a Playlist frame. On again in 0.1.33 once it is drawn into the cached picture)
-    "playlist.darkenMutedTracks",   // PR #268: a switched-off track's whole row steps back
+    // (PR #268's "playlist.darkenMutedTracks" was on here in 0.1.32; issue #360, round 190ti, put it back off: with a track
+    // soloed every other row went under its dark veil and their clips, already drawn as muted clips, almost vanished. FL 2026
+    // (live check 11-30, solo by a right-click on a track's LED) greys only the switched-off tracks' clips (the veil and the X)
+    // and their header plates (#485156 -> #3F484D), and leaves their lanes as they are)
     // (round 190qh's "mixer.peakValues" and "mixer.correlation" were on here in steps 2-4; round 190ro put them back off:
     // they shorten every FL Mixer fader and meter by 19 px and cost +1.6 % a playhead column, EXTRAS-2.md OFF-1)
     // rollup 0.1.32 step 3, the owner's decisions: #287 (FL ignores a .mid dropped on its Playlist, so no FL gesture
@@ -63,6 +66,40 @@ inline constexpr std::string_view onSince0132[] = {
     // round 190rs (G-01, queue item 92): an unassigned Playlist track's header hint says where its clips are heard
     "playlist.routingHints",
 };
+// On by default since 0.1.33 (round 190so): new extras that show nothing until used (a pin) or take no FL gesture (FL does
+// nothing on a double-click on its empty workspace)
+inline constexpr std::string_view onSince0133[] = {
+    "playlist.pinnedTracks",
+    "general.emptyDoubleClick",
+    "toolbar.meterValues", // (visual only; measured +0.2..0.5 % in the views under the toolbar)
+    // round 190ss: shows nothing until something is pinned; a click FL leaves unused (live check 190ss); a wider header
+    // (itself an extra, off by default) uses its room
+    "toolbar.pinnedActions",
+    "toolbar.keyboardMiddleClick",
+    "playlist.headerRoom",
+    "playlist.sliceEscape",    // round 190st (#339): FL does nothing with Escape while slicing
+    "playlist.sliceHoverLine", // round 190st (#340): visual only, drawn while the Slice tool hovers
+    "playlist.fileMarkerHints",   // round 190st (#316): hint text only
+    "playlist.stretchSpeeds",     // round 190st (#314): visual only, while a stretch marker is pointed at or dragged
+    "playlist.stretchGripOther",  // round 190st (#291): the Clip-launch and Simple layouts, no FL gesture there
+    // round 190sv (issue #304): only a marker named "!..." or "=START" / "=END" does anything; FL's actions are unchanged
+    "markers.commands",
+    "markers.range",
+    // round 190td (owner decision D1): LYNX's first Esc clears the selection (#217, as since 0.1.30), now with a switch;
+    // the page's "FL-exact" button turns it off (FL closes the window and keeps the selection)
+    "general.escClearsSelection",
+    // round 190te (issue #356): the Clip-launch and Simple layouts only (the Pattern layout's switch stays off: an FL
+    // project with a synced effect after a latent one would sound different from FL)
+    "plugins.latencyTransportOther",
+    // round 190tp: a header drag FL leaves unused (#365) and files FL's Ctrl+V ignores (#366); off with "FL-exact"
+    "playlist.dragMovesTracks",
+    "editing.pasteOsFiles",
+    // round 190ua (#370): a slot's name dragged out of the Effects panel onto a strip, where FL does nothing; off with "FL-exact"
+    "mixer.slotDragCopy",
+    // round 190ut (#390): Shift+drag on a rack knob of a multi-selection, where FL's Shift does nothing (live check c06);
+    // off with "FL-exact". (Its plain form, "rack.selectionControls", changes FL's plain drag and click: off.)
+    "rack.shiftDragSelection",
+};
 // On by default before 0.1.32 too: FL Studio's own behaviour (Esc, the start page), the Simple layout's loops (BandLab),
 // and the stretched clips' loop (issue #25, the owner's choice)
 inline constexpr std::string_view onBefore0132[] = { "general.escCloses", "general.startPage", "simple.loopDetect", "general.stretchedClipsLoop" };
@@ -79,7 +116,8 @@ constexpr bool listed (std::string_view id, const std::string_view* first, const
 // the default of a new profile (and of an extra the user never set)
 constexpr bool defaultOn (std::string_view id) noexcept
 {
-    return listed (id, std::begin (onSince0132), std::end (onSince0132)) || listed (id, std::begin (onBefore0132), std::end (onBefore0132));
+    return listed (id, std::begin (onSince0132), std::end (onSince0132)) || listed (id, std::begin (onSince0133), std::end (onSince0133))
+           || listed (id, std::begin (onBefore0132), std::end (onBefore0132));
 }
 // the default through 0.1.31 (files without the user-set list)
 constexpr bool defaultOnBefore0132 (std::string_view id) noexcept { return listed (id, std::begin (onBefore0132), std::end (onBefore0132)); }

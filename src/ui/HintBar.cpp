@@ -1,4 +1,5 @@
 #include "ui/FlMods.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "ui/HintBar.h"
 
 #include <cmath>
@@ -76,8 +77,9 @@ std::vector<Item> makeItems (const juce::String& text, const juce::Font& font, c
 
     for (const auto& segment : hintmarkup::parse (text.toStdString()))
     {
-        // macOS: FL-for-Mac key names (Ctrl -> ⌘, Alt -> ⌥), in the key caps and in the words (core/ModifierMap.h)
-        const auto value = flmods::keyNames (juce::String::fromUTF8 (segment.value.c_str()));
+        // macOS: FL-for-Mac key names (Ctrl -> ⌘, Alt -> ⌥) in the key caps and in the words: tr() writes them (issue #393, round
+        // 190uv: knowing the English, so Turkish "Alt" = lower stays; core/KeyText.h)
+        const auto value = juce::String::fromUTF8 (segment.value.c_str());
 
         if (segment.kind != hintmarkup::Segment::Kind::text)
         {
@@ -278,7 +280,7 @@ juce::String plainHint (const juce::String& markup)
 {
     const std::vector<std::string> words { tr ("click").toStdString(), tr ("double-click").toStdString(), tr ("right-click").toStdString(),
                                            tr ("middle-click").toStdString(), tr ("wheel").toStdString() };
-    return flmods::keyNames (juce::String::fromUTF8 (hintmarkup::plain (markup.toStdString(), words).c_str()));
+    return juce::String::fromUTF8 (hintmarkup::plain (markup.toStdString(), words).c_str()); // (the keys' names: tr(), issue #393)
 }
 
 juce::String withMarkup (const juce::String& text)
@@ -468,8 +470,8 @@ void HintBar::paint (juce::Graphics& g)
         }
         g.setColour (colour::textPrimary);
         g.setFont (valueFont);
-        g.drawFittedText (current.value, valueArea.toNearestInt(), juce::Justification::centred, 1, 0.8f);
-        valueCut = textcache::stringWidth (valueFont, current.value) * 0.8f > valueArea.getWidth() - 4.0f;
+        g.drawFittedText (current.value, valueArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
+        valueCut = textcache::stringWidth (valueFont, current.value) > valueArea.getWidth() - 4.0f; // (cut with "…", never squeezed: #379)
         r.removeFromRight (8.0f);
     }
 
@@ -560,7 +562,8 @@ constexpr int tipHeight = 20;
 
 void setQuickTip (juce::Component& c, const juce::String& name, const juce::String& shortcut)
 {
-    c.getProperties().set (quickTipProperty, shortcut.trim().isEmpty() ? name : name + "\t" + flmods::keyNames (shortcut.trim()));
+    // (issue #393: a key written with Windows names as the platform writes it: "Alt+V" is ⌥V on a Mac)
+    c.getProperties().set (quickTipProperty, shortcut.trim().isEmpty() ? name : name + "\t" + keytext::chordText (shortcut.trim()));
 }
 
 juce::String quickTipOf (const juce::Component& c)
@@ -667,6 +670,17 @@ QuickTipWindow::QuickTipWindow() : juce::TooltipWindow (nullptr, 400), look (std
     setLookAndFeel (look.get());
 }
 
+float QuickTipWindow::scaleFor (const juce::Component* underMouse)
+{
+    const auto global = juce::Desktop::getInstance().getGlobalScaleFactor();
+    return underMouse != nullptr ? juce::Component::getApproximateScaleFactorForComponent (underMouse) * global : global;
+}
+
+float QuickTipWindow::getDesktopScaleFactor() const
+{
+    return scaleFor (juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse());
+}
+
 QuickTipWindow::~QuickTipWindow()
 {
     hideTip();
@@ -743,7 +757,7 @@ void TweakReadout::paint (juce::Graphics& g)
         g.fillRoundedRectangle (valueArea, radius::sm);
         g.setColour (colour::textPrimary);
         g.setFont (valueFont);
-        g.drawFittedText (value, valueArea.toNearestInt(), juce::Justification::centred, 1, 0.75f);
+        g.drawFittedText (value, valueArea.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         r.removeFromRight (6.0f);
     }
 
@@ -753,19 +767,19 @@ void TweakReadout::paint (juce::Graphics& g)
         auto caption = r.removeFromTop (r.getHeight() * 0.42f);
         g.setFont (font (type::caption - 1.0f, true));
         g.setColour (colour::textDisabled);
-        g.drawFittedText (tr ("LAST TWEAKED"), caption.withTrimmedTop (2.0f).toNearestInt(), juce::Justification::bottomLeft, 1, 0.8f);
+        g.drawFittedText (tr ("LAST TWEAKED"), caption.withTrimmedTop (2.0f).toNearestInt(), juce::Justification::bottomLeft, 1, 1.0f);
     }
     g.setFont (font (type::small));
     if (name.isEmpty())
     {
         g.setColour (colour::textDisabled);
         g.drawFittedText (twoLines ? tr ("none yet: move any knob") : tr ("Last tweaked: none"), r.toNearestInt(),
-                          twoLines ? juce::Justification::topLeft : juce::Justification::centredLeft, 1, 0.8f);
+                          twoLines ? juce::Justification::topLeft : juce::Justification::centredLeft, 1, 1.0f);
         return;
     }
     g.setColour (hover ? colour::textPrimary : colour::textSecondary);
     g.drawFittedText (twoLines ? name : tr ("Last tweaked: {0}", { name }), r.toNearestInt(),
-                      twoLines ? juce::Justification::topLeft : juce::Justification::centredLeft, 1, 0.75f);
+                      twoLines ? juce::Justification::topLeft : juce::Justification::centredLeft, 1, 1.0f);
 }
 
 void TweakReadout::mouseDown (const juce::MouseEvent&)

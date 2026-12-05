@@ -1,7 +1,7 @@
 ---
-source: 2b3ac1f443
+source: f175171d49
 ---
-LYNX SHARE speichert Projekte als `.lynx`-Dateien. Es öffnet auch Projekte anderer Programme, lädt die gängigen Audiodateien und exportiert Audio, MIDI und Projekte für andere Programme. Die Tabelle listet jedes Format von 0.1.32 alpha.
+LYNX SHARE speichert Projekte als `.lynx`-Dateien. Es öffnet auch Projekte anderer Programme, lädt die gängigen Audiodateien und exportiert Audio, MIDI und Projekte für andere Programme. Die Tabelle listet jedes Format von 0.1.33 alpha.
 
 Ein Projekt, das aus dem Format eines anderen Programms geöffnet wurde, ist ein Import. `Datei › Speichern` fragt dann, wohin die `.lynx`-Datei geschrieben werden soll, und die Originaldatei wird nie verändert.
 
@@ -16,7 +16,7 @@ Ein Projekt, das aus dem Format eines anderen Programms geöffnet wurde, ist ein
 
 | Format | Öffnen | Speichern / Exportieren | Hinweise |
 |---|---|---|---|
-| `.lynx` | `Datei › Öffnen...` | `Datei › Speichern`, mit Autosave | Das eigene Projektformat von LYNX SHARE (JSON). `Datei › Eine Kopie für ein älteres LYNX speichern...` schreibt eine Kopie, die 0.1.27, 0.1.28, 0.1.30 oder 0.1.31 öffnet, und listet auf, was diese Version nicht behalten kann |
+| `.lynx` | `Datei › Öffnen...` | `Datei › Speichern`, mit Autosave | Das eigene Projektformat von LYNX SHARE (JSON). `Datei › Eine Kopie für ein älteres LYNX speichern...` schreibt eine Kopie, die 0.1.27, 0.1.28, 0.1.30, 0.1.31 oder 0.1.32 öffnet, und listet auf, was diese Version nicht behalten kann |
 | `.zip` | `Datei › Öffnen...` entpackt es in einen Ordner und öffnet das Projekt darin | `Datei › Exportieren › Gezipptes Loop-Paket...` | Öffnet auch das gezippte Loop-Paket von FL Studio |
 | `.lynxpack` | Öffnet sich nach einer Zusammenfassung. Ein Part wird in das Projekt des Hosts eingefügt | `Datei › Online-Session › Projekt senden...` | Ein Projekt oder ein Part, der in einer [Online-Session](/wiki/online-sessions/) gesendet wurde. Parts mit Plugins von Drittanbietern reisen als Audio-Renders plus Plugin-Einstellungen |
 | `.flp` | `Datei › Öffnen...` | `Datei › Exportieren › FL Studio-Projekt...`, ein FL-Studio-2026-Projekt oder ein gezipptes Loop-Paket | Native Plugins laufen auf nachgebauten Engines unterschiedlicher Genauigkeit. FLEX-Packs werden nie geöffnet. Beim Export werden Instrumente und Effekte nur für LYNX in Audio gerendert oder durch das nächstliegende FL-Plugin ersetzt, und Modulatoren werden weggelassen. Siehe [Umstieg von FL Studio](/wiki/coming-from-fl-studio/) |
@@ -27,17 +27,18 @@ Ein Projekt, das aus dem Format eines anderen Programms geöffnet wurde, ist ein
 | `.blx` | `Datei › Öffnen...`, oder sein Ordner mit dem Import `Ordner...` des Einfachen Arbeitsablaufs | Nein | BandLab-Projekt, das von Cakewalk oder Sonar heruntergeladen wurde, als Spuren im Einfachen Arbeitsablauf mit Regionen, Tempo, Tonart, dem Mix, Lautstärke- und Pan-Automation und den gängigen Effekten. Unvollständig: Die Instrumentenklänge und andere Pedale von BandLab stehen im Importbericht |
 | `.mid`, `.midi` | `Datei › Öffnen...` erzeugt ein neues Projekt. `Datei › Importieren › MIDI-Datei...` und das Piano Roll importieren ins aktuelle | `Datei › Exportieren › MIDI-Datei...` (`Ctrl+Shift+M`) | |
 | `.mod`, `.xm`, `.s3m`, `.it` | `Datei › Öffnen...` | Nein | Tracker-Module (ProTracker, FastTracker 2, Scream Tracker 3, Impulse Tracker). Die Instrumente werden zu Sampler-Kanälen mit ihren Samples, der Song wird zu Pattern-Clips mit seinen Tempowechseln, und `Ansicht › Tracker` bearbeitet die Noten. Teilweise: Effekte wie Slides, Vibrato und Arpeggios, Hüllkurven und Lautstärkeänderungen auf einer klingenden Note stehen im Importbericht |
-| `.wav` | Als Sample oder Audioclip | `Datei › Exportieren › Wave-Datei...`, 16-Bit, 24-Bit oder 32-Bit Float | Optional Dither, Tempoinformation, Loop-Marker und Playlist-Marker |
+| `.wav` | Als Sample oder Audioclip. Seine Cue-Punkte und Regionen erscheinen als Fähnchen auf dem Clip, und `Marker der Datei in die Playlist kopieren` im Clip-Menü macht daraus Song-Marker | `Datei › Exportieren › Wave-Datei...`, 16-Bit, 24-Bit oder 32-Bit Float | Optional Dither, Tempoinformation, Loop-Marker und Playlist-Marker |
 | `.mp3` | Als Sample oder Audioclip | `Datei › Exportieren › MP3-Datei...` | Konstante Bitrate |
 | `.ogg` | Als Sample oder Audioclip | `Datei › Exportieren › OGG-Datei...` | |
 | `.flac` | Als Sample oder Audioclip | `Datei › Exportieren › FLAC-Datei...`, Kompression 0 bis 8 | Auf jeder Stufe verlustfrei |
 | `.aif`, `.aiff` | Als Sample oder Audioclip | `Datei › Exportieren › AIFF-Datei...`, 16-Bit oder 24-Bit | |
-| `.m4a` | – | `Datei › Exportieren › M4A-Datei...` | Nur Export. AAC mit dem Encoder des Systems unter Windows und macOS; unter Linux nicht angeboten |
+| `.m4a`, `.aac` | Als Sample oder Audioclip | `Datei › Exportieren › M4A-Datei...` (`.m4a`) | AAC (und Apple Lossless in `.m4a`). Geöffnet mit dem Decoder des Systems unter Windows und macOS; unter Linux mit ffmpeg, wenn es installiert ist (sonst sagt LYNX SHARE, wie man es installiert). Export: AAC mit dem Encoder des Systems unter Windows und macOS; unter Linux nicht angeboten |
 | `.wv` | Als Sample | Nein | WavPack-Samples, wie sie in den Packs von FL Studio mitkommen |
-| `.sf2`, `.sf3` | Wird von LYNX Soundfont gespielt | Nein | SoundFonts |
+| `.sf2`, `.sf3` | Wird von LYNX Soundfont gespielt. Ein Preset öffnet sich auch als DirectWave-Programm: `In DirectWave öffnen` oder `An das ausgewählte DirectWave senden` im Browser oder `Programm / Bank öffnen...` von DirectWave | Nein | SoundFonts. Als DirectWave-Programm werden Zonen, Loops, Stimmung, die Lautstärkehüllkurve, der Filter, die Modulationshüllkurve und das Vibrato auf die Regler von DirectWave übertragen |
 | `.dwp`, `.dwb` | Doppelklick im Browser, ein Ablegen auf dem Channel Rack oder `Programm / Bank öffnen...` von DirectWave | Speichern von Programm und Bank in DirectWave | DirectWave-Programme und -Bänke. Die Samples werden dort gesucht, wo DirectWave sie sucht |
-| `.gig` | Als DirectWave-Kanal | Nein | GigaStudio-Instrumente: Velocity-Layer, Round Robin, Loops, Stimmung und die Amp-Hüllkurve. Release-Trigger-Samples, Keyswitches und komprimierte Samples werden noch nicht gelesen |
-| `.ncw` | Als Sample oder Audioclip | Nein | Die komprimierten Samples von Kontakt. Kontakt-`.nki`-Instrumente brauchen Kontakt selbst als Plugin; geschützte Bibliotheken werden nie entschlüsselt |
+| `.gig` | Als DirectWave-Kanal | Nein | GigaStudio-Instrumente: Velocity-Layer, Round Robin, Release-Trigger-Samples, Keyswitches, Loops, Stimmung, die Amp-Hüllkurve und komprimierte Samples. Filter, LFOs und Crossfades stehen im Importbericht |
+| `.nki` | Als DirectWave-Kanal oder über `Programm / Bank öffnen...` von DirectWave | Nein | Ungeschützte Kontakt-Instrumente (Kontakt 1 bis 8): Zonen, Loops, Stimmung, Round Robin, Release-Trigger- und Keyswitch-Gruppen. Ein Instrument mit Skripten bringt seine Samples und sein Mapping mit. Geschützte Bibliotheken werden abgelehnt und nie entschlüsselt: Lade für sie Kontakt als Plugin |
+| `.ncw` | Als Sample oder Audioclip | Nein | Die komprimierten Samples von Kontakt |
 | `.fst` | Aus dem Browser | Nein | Preset eines nativen FL-Studio-Plugins. Nur für die Plugins, für die LYNX SHARE eine Engine hat |
 | `.fsc` | Piano Roll und Event-Editor | Piano Roll und Event-Editor | Score- und Automationsdatei von FL Studio |
 | `.lynxpreset`, `.fxp`, `.fxb`, `.vstpreset` | `Preset-Datei laden...` im Preset-Menü eines gehosteten Plugins | `Preset speichern...` und `Preset-Datei exportieren...` | Presets von Plugins von Drittanbietern. `.fxp` und `.fxb` gelten für VST2-Plugins und `.vstpreset` für VST3-Plugins, und nur solange das Plugin in LYNX SHARE läuft |
@@ -48,6 +49,7 @@ Ein Projekt, das aus dem Format eines anderen Programms geöffnet wurde, ist ein
 | Befehl | Was er tut |
 |---|---|
 | Option `Dateien` des Export-Fensters | Stems: eine Datei pro Mixer-Insert, pro Kanal oder pro Kanal nur mit Instrumenten |
+| `Hardware-Ausgänge, je ein Kanal (LYNX)` im Feld `Kanäle` des Export-Fensters | Eine Datei mit einem Kanal für jeden Ausgang des Audiogeräts, so wie die Ausgangsfelder des Mixers die Inserts dorthin schicken (5.1- oder 7.1-Beds, Stems für ein Live-Setup). WAV oder AIFF; FLAC bis 8 Kanäle |
 | `Datei › Exportieren › Alle Playlist-Spuren` | Eine Datei pro Playlist-Spur |
 | `Datei › Exportieren › Alle Playlist-Spurgruppen` | Eine Datei pro Spurgruppe |
 | `Datei › Exportieren › Mastern...` | Rendert das Projekt und mastert es auf einen Lautheitswert, auf deinem Computer |

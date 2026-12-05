@@ -12,6 +12,8 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include "core/UndoNames.h"
+#include "core/StretchDefer.h" // round 190un
 #include "core/LinkFormula.h"
 #include "core/Multilink.h"
 #include "core/RemoteMap.h"
@@ -67,9 +69,12 @@ class AudioLogger;
 // The Song is touched only by the UI thread; each edit publishes an immutable
 // snapshot (RackState) to the audio thread.
 // Folders of the most recent FL Studio installation (empty if none).
-FlPathRoots findFlStudioRoots();
+FlPathRoots findFlStudioRoots (int waitMs = -1); // (ms to wait for a slow drive; −1 = findFlStudio's own)
 // The user's FL installation as the native FL engines read it (round 142): its folders and this PC's file system
-const natives::FlAccess& flStudioAccess(); // (found once per session)
+const natives::FlAccess& flStudioAccess(); // (found once, and again after refreshFlStudioAccess)
+// Settings › Files › FL Studio folder changed: the next flStudioAccess() is the new installation. References taken before
+// stay valid (and keep the old one).
+void refreshFlStudioAccess();
 
 // Start-up trace hook (round 165i): Main's LYNX_TRACE_STARTUP log receives the engine's own steps (null: off)
 inline void (*startupMark) (const char* step) = nullptr;
@@ -123,7 +128,11 @@ public:
     // The Song-mode playhead for the UI: the position folded into the song (its end goes back to the start), except
     // while the song plays on past its end (a Song-mode recording without a loop region, FL [EXEC] round 168k: the
     // counter reads 8:08 after recording a 1-bar song from bar 1; a bounce) or with a loop region
+    // (round 190us: and in the Clip-launch layout past the song's end while the loop region doesn't loop, as Live)
     double songPlayheadTicks() const noexcept;
+    // Round 190us (queue item 134): the main window switched its layout style (layoutstyle::current): the Clip-launch
+    // layout plays on past the song's end, Pattern and Simple loop there (FL). UI thread.
+    void layoutStyleChanged() noexcept { updateLinearSong(); }
     // Round 174e: how far the playhead has moved since the last audio block, for screens drawing faster than the blocks
     // come (144 Hz against 256-sample blocks, or larger buffers): the time since that block at its tempo, never more
     // than one block (so the next block's position is never passed: the playhead only moves forward). 0 when stopped.
@@ -205,6 +214,10 @@ public:
     void redoRemoteControl (const std::function<bool()>& cancelled = {});
     juce::String getRemoteHistoryError() const { return remoteHistoryError; }
     void capturePluginStates(); // (before every save: also adds the working time so far, see stampWorkTime)
+    // Round 190ua (issue #370): mixer slot `slot` of insert `track` with its running plugin's state as it is now (a hosted
+    // plugin's chunk, in-process or in a separate process; the plugins inside a Patcher too), as a save would write it;
+    // the song is not changed. nullopt: no such slot.
+    std::optional<EffectSlot> liveEffectSlot (int track, int slot);
     // Edison slots (round 190cd, core/EdisonFx.h): audio that changed since it was last written goes to a new WAV in
     // the recording folder and the slot points at it (not an undo step). Called after a take, when an Edison window
     // closes and before every save. UI thread.
@@ -519,7 +532,8 @@ public:
     void setPreviewVolume (double volume) noexcept;
     double getPreviewVolume() const noexcept { return previewVolume; }
     // Plays a sound made in memory through the same preview output (the start-up sound). UI thread.
-    void previewSample (std::shared_ptr<const SampleData> sample, bool loop = false, float gain = 0.8f, bool audioEditor = false);
+    void previewSample (std::shared_ptr<const SampleData> sample, bool loop = false, float gain = 0.8f, bool audioEditor = false,
+                        std::int64_t startFrame = 0);
     // Round natives190kj: FL Edison's Scrub button — the audio editor's sample from `startFrame`, its speed then set with
     // setPreviewScrubSpeed (× normal, negative = backward, 0 = held). A previewSample (nullptr) ends it. UI thread.
     void previewScrub (std::shared_ptr<const SampleData> sample, std::int64_t startFrame);
@@ -718,6 +732,9 @@ public:
     // for the next openAudioInput(). UI thread.
     void releaseAudioInputIfUnused();
     bool audioInputNeeded() const;
+    // round 190ub (issue #371): whether the armed inserts' takes use the device input (an input chosen, or "External input
+    // only"; Settings' "Record input audio" when none is armed). Tapped takes of routed audio don't.
+    bool armedTakesNeedInput() const;
     // Sets an insert's input source (undoable; -1 = none) and opens the device input when needed.
     void setInsertInput (int track, int channel, bool stereo);
     void setInsertMonitor (int track, InputMonitor mode);
@@ -854,6 +871,13 @@ public:
     // 190mv, DF-134) the tweak's press (or wheel step) makes no undo step: a step its edit already saved is taken back,
     // later edits of the press save none. The project still counts as changed. Online Sessions keep every step.
     void controlTweakedForUndo();
+    // Round 190tv (issue #364; FL 2026 live check 12-02): FL merges the wheel notches of one control that come less than
+    // 400 ms apart into one undo step (each notch restarts the wait: a spin is one step; a pause makes the next notch a
+    // new step). A wheel handler names its control (any stable key, e.g. a hash of the control's name) right before its
+    // edit; the Pattern layout's controls do (ui::onWheelStep, the tempo display). A notch that changes nothing saves
+    // no step anyway (the caller makes no edit).
+    void wheelStepForUndo (std::uint64_t control) noexcept;
+    static constexpr double wheelMergeMs = 400.0;
     // FL's Current (C) mixer track (round 190mv, DF-82; core/MixerOps.h currentTrack): the mixer's selected track, whose
     // output the Current track's effects process in line during live playback (−1 = none). The Mixer sets it.
     // A Current track whose effects add latency moves that latency into the newly selected track's delay compensation
@@ -968,6 +992,11 @@ public:
     // FL's Channel rack "Restretch all" (round 190mp, DE-38; FLEngine FUN_00fe7510): every channel that plays a copy stretched
     // ahead of time (pitch kept, a length in beats) is stretched again from its file now. Returns how many channels.
     int restretchAll();
+    // Round 190tg: a sample whose decoded copy on disk failed the check after the open is swapped in anew (it is decoded
+    // again already) in every channel that plays it: returns how many; `araKept` is set when one of them is an ARA channel,
+    // whose plugin keeps the audio it read itself. Message thread. Round 190tm: also Channel settings › Reload (FL's: the
+    // file read from disk again, the channels' settings kept).
+    int reloadSampleEverywhere (const juce::String& path, bool& araKept);
     // FL's tempo menu "Half speed" (round 190mp, DF-16; capture 190mp A4): playback at half the tempo, the tempo shown and
     // saved unchanged; a temporary state (not saved, exports play at the normal speed)
     void setHalfSpeed (bool on) noexcept { transport.playSpeed.store (on ? 0.5 : 1.0, std::memory_order_relaxed); }
@@ -1036,6 +1065,26 @@ public:
     // all edits made while the same mouse click is held down
     // (dragging a note, turning a knob) become a single step.
     void editSong (const std::function<void (Song&)>& edit, bool undoable = true);
+    // Round 190td (QUEUE 0.1.33 item 72): the same, naming the undo step's action (core/UndoNames.h: FL's names in the
+    // Pattern layout, Live's in Clip-launch). Without a name the step is named from what changed (core/History.h).
+    void editSong (undonames::Action action, const std::function<void (Song&)>& edit, bool undoable = true)
+    {
+        nameNextStep (action);
+        editSong (edit, undoable);
+    }
+    // Names the undo step of the next undoable edit (or the open gesture's step, while it has no name yet). A gesture
+    // keeps the first name it gets. Cleared by the next edit, undoable or not.
+    void nameNextStep (undonames::Action action) noexcept { pendingAction = action; }
+    // `const AudioEngine::NamedEdit n (engine, undonames::Action::noteTranspose);` around code that edits through helpers
+    struct NamedEdit
+    {
+        NamedEdit (AudioEngine& e, undonames::Action a) noexcept : engine (e), previous (e.scopedAction) { engine.scopedAction = a; }
+        ~NamedEdit() { engine.scopedAction = previous; }
+        NamedEdit (const NamedEdit&) = delete;
+        NamedEdit& operator= (const NamedEdit&) = delete;
+        AudioEngine& engine;
+        undonames::Action previous;
+    };
     // One undo step per mouse gesture (queue item 73, round 190jv): an editor opens a gesture at its mouseDown and closes
     // it when its mouseUp returns (UndoGesture below); every undoable edit in between (each move of a drag, the
     // autoscroll's, the drop at mouseUp) shares the gesture's first undo step. Without an open gesture the engine falls
@@ -1256,6 +1305,11 @@ public:
         // Round 190gh (B7): > 0 renders exactly this many samples after the PDC trim (music, then the tail, without
         // stopping at the tail's silence): the stems of one export all get the mix's length, as FL's split render
         std::int64_t exactSamples = 0;
+        // Issue #289 (round 190sw, Export › Channels › "Hardware outputs"): set, the inserts' hardware output targets play
+        // during the render, and each block (render sample `done`, `n` samples; the PDC trim is `trim` samples from the
+        // start) comes here as the graph made it, before the overs are clamped: the Master's output and the device-channel
+        // buses (HardwareOutput::written). Not with `shared`.
+        std::function<void (const juce::AudioBuffer<float>& master, const HardwareOutput& buses, std::int64_t done, int n, std::int64_t trim)> hardware;
     };
     static constexpr int renderBlockSize = 512; // renderOffline's blocks
     // What renderOffline does after the graph with these options when the plugins report `latency` (round 190gj: the
@@ -1318,6 +1372,11 @@ public:
         double longestMs = 0.0; // the longest single call in the window
     };
     const std::vector<UnitLoad>& getHeaviestUnits() const noexcept { return heaviestUnits; }
+    // Round 190ts: sleep while stopped (RackRenderer::setStoppedSleep; on by default in an engine with a device, unless
+    // LYNX_STOPPED_SLEEP=0), and the CPU time a channel / an insert slot took so far (the renderer's unit profile, ns)
+    void setStoppedSleep (bool on) noexcept;
+    std::uint64_t channelUnitNanoseconds (int channel) const noexcept;
+    std::uint64_t effectUnitNanoseconds (int track, int slot) const noexcept;
 
     // Round 190gg (B5): the dropouts (buffer underruns) since the start, when the last one was and why (core/Dropouts.h):
     // the processing (with the slowest channel / effect of that block) or the driver / system (late while the load was
@@ -1374,6 +1433,22 @@ public:
     // length and adding up to the mix, group effects and multi-output inserts in "one per mixer insert", the delay
     // compensation's trim on and off. "OK (...)" or "ERROR ...". `log` receives a line per check.
     static juce::String exportParitySelfTest (const std::function<void (const juce::String&)>& log = {});
+    // Round 190ub (issue #371): armed inserts record the audio routed into them with no input device, each take equal to its
+    // insert's export and placed to the sample (src/engine/InsertRecord190ubTest.cpp; --round190ubtest, --selftest "round190ub")
+    static juce::String insertRecord190ubSelfTest (const std::function<void (const juce::String&)>& log = {});
+    // Round 190ud (issue #375): the channel's PITCH reaches what already sounds — Sampler notes, audio clips, keep-length
+    // notes on their shifter — offline (an automation step) and live (the knobs, on a stand-in device)
+    // (src/engine/SamplerPitch190udTest.cpp; --round190udtest, --selftest "round190ud")
+    static juce::String samplerPitch190udSelfTest (const std::function<void (const juce::String&)>& log = {});
+    // Round 190un (issue #381): a tempo change never blocks the message thread on a long warped clip's stretch — 20 tempo
+    // changes in a second, stopped and playing, at 44.1 / 48 kHz, other stretch modes, a Clip-launch clip; the final render
+    // matches a fresh one (src/engine/TempoStretch190unTest.cpp; --round190untest, --selftest "round190un"). `seconds`:
+    // the long file's length (233 = the reporter's 3:53 song).
+    static juce::String tempoStretch190unSelfTest (const std::function<void (const juce::String&)>& log = {}, double seconds = 233.0);
+    // Whether every deferred stretch render is done and built into the rack (round 190un; tests)
+    bool stretchesSettled() const;
+    // How many deferred stretch renders were asked for, started, cancelled, kept (round 190un; tests)
+    stretchdefer::Queue::Counts stretchRenderCounts() const;
     // Round 190jb: exports with the live engine's plugin instances (engine/Exporter.h LiveExportHold), on a stand-in device:
     // LYNX's own units render the same with and without the hold; a hosted plugin whose sound depends on its instance
     // (`plugins`: VST3 / CLAP files, e.g. the LYNX Test Synth with LYNX_TEST_SYNTH_SEED=1, Surge XT) exports what
@@ -1381,8 +1456,9 @@ public:
     static juce::String exportLiveSelfTest (const std::function<void (const juce::String&)>& log = {}, const juce::StringArray& plugins = {});
     // Self-tests (round 190hn, engine/ShortExportTest.cpp): an engine made without a device plays through a stand-in one
     // (engine/StandInAudioDevice.h: callbacks of `blockSize` from its own thread, faster than real time). Message thread;
-    // empty = opened.
-    juce::String openStandInDevice (double sampleRate, int blockSize);
+    // empty = opened. `tap` (round 190uc): receives each callback's output on the device thread (what a device would play).
+    // `pauseMs`: the pause between callbacks (2: a few times faster than real time).
+    juce::String openStandInDevice (double sampleRate, int blockSize, std::function<void (const juce::AudioBuffer<float>&)> tap = {}, int pauseMs = 2);
     void closeStandInDevice();
     // %APPDATA%\LYNX\audio-glitches.log: a line each time callbacks run over their deadline (at most every 2 s).
     static juce::File glitchLogFile();
@@ -1668,7 +1744,13 @@ private:
     std::atomic<double> takeStartClock { -1.0 };  // the launcher's clock at the take's first sample
     void updateSlotRecording();
     void readSlotTakeMessages();
-    bool placeSlotAudio (const std::vector<std::pair<juce::File, int>>& files, double ticksPerSample, int latency);
+    struct SlotAudioFile
+    {
+        juce::File file;
+        int insert = -1;
+        int latency = 0; // (round 190ub: each take's own, Take::latency)
+    };
+    bool placeSlotAudio (const std::vector<SlotAudioFile>& files, double ticksPerSample);
     double slotClockNow() const noexcept;
     bool launcherTakeHasUndoStep = false;
     RecordOptions recordOptions;
@@ -1832,7 +1914,7 @@ private:
     // takeLock) and the recording thread (drainer list under drainLock).
     struct Take
     {
-        int track = 0;      // the insert that records it (0 = none: Settings' "Record input audio" without armed inserts)
+        int track = -1;     // the insert that records it (0 = the Master, round 190to; −1 = none: Settings' "Record input audio" without armed inserts)
         int first = 0;      // device input channel
         int channels = 0;   // 1 or 2
         // round 168x (issue #41): a take tapped inside its insert (FL's "Record" positions after the input) reads
@@ -1843,6 +1925,10 @@ private:
         int skip = 0;
         int skipped = 0;    // audio thread
         int playThrough = -1; // the insert the take's clip plays through (Master = 0; -1 = a new free insert)
+        // round 190ub (issue #371): the samples the take's placement moves it back by. A take of the device input gets the
+        // recording latency compensation (round trip + manual + PDC, `takeLatency`); a tapped take holds audio the song
+        // made inside LYNX, late only by its insert's input alignment (PdcPlan::inAlign): no round trip, no manual offset
+        int latency = 0;
         juce::File file;
         std::unique_ptr<takes::TakeStream> stream;
         takes::WavTakeWriter writer;
@@ -1906,12 +1992,17 @@ private:
         return recordloop::linear (song.mode, song.loopPlays(), recordOptions.loopRecord, recordOptions.punchLoopRegion);
     }
     // the audio thread's view of the above while takes record (false when none is open)
+    // round 190us (queue item 134): the Clip-launch layout plays on past the song's end unless the loop region loops
+    // (core/SongWrap.h playsOnPastEnd), as a linear recording does: no wrap, the song's values hold past its end
+    bool playsOnPastEnd = false;
     void updateLinearSong() noexcept
     {
         const auto on = (takeCount > 0 || automationLinear || noteTakeLinear) && linearRecording();
-        liveInput.linearSong.store (on || bouncing);
+        playsOnPastEnd = songRunsOnPastEnd();
+        liveInput.linearSong.store (on || bouncing || playsOnPastEnd);
         liveInput.noLoopRegion.store ((on && song.loopPlays()) || bouncing);
     }
+    bool songRunsOnPastEnd() const noexcept;
     takes::LatencyPing ping;                       // audio thread while running (UI starts it, reads the result)
     juce::int64 lostFrames = 0;
     std::array<int, 2> pingOutputs { -1, -1 };     // callback output slots the click goes to
@@ -1944,13 +2035,22 @@ private:
     // round 190rn: the history is also capped by its memory (core/SongBytes.h's estimate of each step's copy): a big
     // project's 100 steps reached 1 GB (Patience, 7.4 MB a step). The oldest steps go first; one step always stays.
     std::size_t maxUndoBytes = std::size_t (1) << 30; // (1 GB; setUndoBytesForTest)
-    struct HistoryEntry { Song song; bool remote = false; juce::String deviceHash; std::size_t bytes = 0; };
+    // `action`: the name its code gave the step from this state to the next (redo: from the one before to this one;
+    // round 190td, item 72; none = named from the diff)
+    struct HistoryEntry { Song song; bool remote = false; juce::String deviceHash; std::size_t bytes = 0; undonames::Action action = undonames::Action::none; };
     std::deque<HistoryEntry> undoStack, redoStack;
     void trimUndoHistory(); // to maxUndoSteps and maxUndoBytes (the oldest undo steps go)
     // undo per user (round 169b): each local step as (before, after); `sessionAfterOpen` = the last step's "after" is
     // still the song (it is taken when the next step starts, a remote change comes in, or undo is used)
     bool sessionHistory = false, sessionAfterOpen = false;
-    struct SessionHistoryEntry { Song first, second; bool remote = false; juce::String deviceHash; };
+    struct SessionHistoryEntry { Song first, second; bool remote = false; juce::String deviceHash; undonames::Action action = undonames::Action::none; };
+    undonames::Action pendingAction = undonames::Action::none, scopedAction = undonames::Action::none; // (round 190td)
+    undonames::Action takeStepName() noexcept
+    {
+        const auto a = pendingAction != undonames::Action::none ? pendingAction : scopedAction;
+        pendingAction = undonames::Action::none;
+        return a;
+    }
     std::deque<SessionHistoryEntry> sessionUndo, sessionRedo;
     bool nextRemoteHistoryStep = false, remoteHistoryFailed = false, remoteHistoryUncertain = false;
     bool remoteHistoryApiStep = false; // device fences/cancellation apply only to API undo/redo, never native history
@@ -1968,6 +2068,9 @@ private:
     juce::Time tweakPress, lastPushPress;
     double tweakMs = -1.0e9, lastPushMs = -1.0e9;
     std::size_t lastPushSize = 0;
+    // round 190tv: the control the next edit's wheel notch belongs to (set just before it), and the last wheel step's
+    std::uint64_t pendingWheelControl = 0, lastWheelControl = 0;
+    double pendingWheelMs = -1.0e9, lastWheelMs = -1.0e9;
     bool tweakSkipsStep (bool buttonDown, double nowMs) const noexcept;
     // the open mouse gesture (beginUndoGesture): it already saved its undo step; it began with a real button down
     bool gestureOpen = false, gestureSaved = false, gestureRealMouse = false, gestureEnding = false;
@@ -1994,7 +2097,7 @@ private:
     bool parallelSampleDecode = true; // (round 190la: setParallelSampleDecode)
     LiveEffectSource liveEffectSource;
     std::vector<const void*> lentUnits; // the units the sources gave this engine (the export engine; warmUpPlugins)
-    void capturePluginStatesInto (Song& target, bool requireAll);
+    void capturePluginStatesInto (Song& target, bool requireAll, int onlyTrack = -1, int onlySlot = -1);
     void syncRemotePluginStates (const Song& before);
     juce::String finishRemoteHistory (const std::optional<Song>& before);
     bool checkRemoteHistory (const juce::String& expected, const Song& current);
@@ -2002,6 +2105,13 @@ private:
     static juce::String remoteDeviceStateHashOf (const Song&);
     RackState lastPublishedShape; // channels + instruments of the last snapshot, to reuse voices
     bool liveDevice = false; // (round 190qh) an engine made to play on an audio device (the app's); exports have none
+    // Round 190un (issue #381, core/StretchDefer.h): the stretches of keep-pitch channels are rendered off the message
+    // thread (a new tempo, other warp markers) while the channel's running instrument plays on; the engine's timer builds
+    // the rack again when one is ready. On for an engine with an audio device (deferStretches = liveDevice); the tests set it.
+    struct StretchWorker;
+    std::unique_ptr<StretchWorker> stretchWorker;
+    bool deferStretches = false;
+    StretchWorker& stretchWorkerNow();
     std::vector<int> standInChannels, standInInserts; // (playsStandIn)
     std::vector<int> frozenMissing;                    // (frozenAudioMissing)
     struct FreezeCheck

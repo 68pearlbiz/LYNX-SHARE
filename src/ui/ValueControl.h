@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "core/ValueMath.h"
 #include "engine/AudioEngine.h"
 
 // LYNX's control contract (docs/WORKFLOW_FL.md, P1 items 7 and 8). Every knob, fader, route box and
@@ -29,6 +30,12 @@ struct ValueSpec
     double pixelsForRange = 150.0;     // drag distance that sweeps the whole range
     double wheelPerNotch = 0.0;        // > 0: value change per wheel notch; 0 = 2% of the range (a 500-wide range moved 10)
                                        // (FL's number wheels, digitWheel(): one interval per notch, round 168s)
+    // round 190td (item 77): FL's wheel in the Pattern layout (controls::flWheelValue): the step a notch (0 = 5 % of the
+    // range, a plugin knob's) and the share of it Ctrl takes. Not used where wheelPerNotch is set.
+    double flWheelStep = 0.0;
+    double flWheelFine = 0.5;
+    std::optional<double> flWheelStop; // an Alt+wheel stop between the ends (a fader's 0 dB; a digit wheel's last stop)
+    bool digitWheel = false;           // FL's number wheel (digitWheel(): its drag law and its Pattern-layout wheel, round 190tv)
     // shown value <-> stored value (e.g. 0..1 volume shown as "78%"). Both optional.
     std::function<juce::String (double)> toText;
     std::function<std::optional<double> (const juce::String&)> fromText;
@@ -43,8 +50,11 @@ struct ValueSpec
 };
 
 // FL's number wheel on an integer spec (TVectorDigiWheel, round 168s [SHOT] r168s c_f14 / c_f17): one wheel notch = one
-// step, a drag moves one step every 7.5 pixels (FL: 30 px up = 4 steps), so a track number can be picked exactly.
-constexpr double digitWheelPixelsPerStep = 7.5; // FL: 30 px of drag = 4 steps (r168s c_f17)
+// step, a drag moves one step every 8 pixels, rounded half to even (Ctrl: every 32; controls::digitWheelDrag), so a
+// track number can be picked exactly. Round 190tv (FL 2026 live check, 112 drags) measured the 8 px and the rounding;
+// 168s' 7.5 px came from one 30 px drag. In the Pattern layout the wheel takes FL's Shift (two steps) and Alt (the next
+// stop: the minimum, `flWheelStop` or the maximum).
+constexpr double digitWheelPixelsPerStep = controls::digitWheelPixels;
 ValueSpec digitWheel (ValueSpec spec);
 
 // The usual specs.
@@ -75,12 +85,17 @@ private:
     float anchorY = 0.0f;
     double scale = 1.0; // controls::fineScale of the modifiers held
     bool active = false;
+    bool digitCtrl = false; // (round 190tv: a digit wheel's Ctrl, a quarter of the speed)
 };
 
 // FL's "Last tweaked" (REA round 143): drags and wheel steps of a control with a target report it here (the main
 // window passes it to AudioEngine::noteTweaked). Other controls call reportTweak themselves.
 extern std::function<void (const AutomationTarget&)> onTweak;
 void reportTweak (const ValueSpec& spec);
+// Round 190tv (issue #364): a wheel notch of a control in the Pattern layout (wheelValue calls it with the spec's name
+// right before the caller's edit); the main window passes it to AudioEngine::wheelStepForUndo (FL merges a spin's
+// notches into one undo step).
+extern std::function<void (const juce::String& control)> onWheelStep;
 
 // FL's value menu › "Set..." (round 190mv, DF-146): the big knob for fine adjusting, as a window's content
 std::unique_ptr<juce::Component> makeSetKnob (const ValueSpec& spec, double current, std::function<void (double)> set);
@@ -91,6 +106,9 @@ bool isResetClick (const juce::MouseEvent& e) noexcept;
 // Value after a wheel move over the control (nothing if the wheel did not move vertically, or while the wheel is
 // scrolling a view: wheelScrolling).
 std::optional<double> wheelValue (double value, const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel, const ValueSpec& spec);
+// Issue #302 (round 190sr): whether the wheel may turn a knob or fader now (Settings › General › "Mouse wheel on knobs and
+// faders", core/KnobWheel.h); when not, wheelValue gives nothing and the panels scroll instead.
+bool wheelTurnsKnobs (const juce::MouseEvent& e) noexcept;
 // One wheel notch's deltaY on this platform (what wheelValue counts as one step); offscreen checks send it.
 double wheelNotchSize() noexcept;
 
@@ -160,10 +178,10 @@ public:
 };
 
 // One line of text fitted the way FL fits its captions (round 165): in `area`, or over up to `room` px of free space
-// around it (by the justification) when that is wider; the font shrinks down to `minHeight`, then the text narrows
-// down to `minScale` — no "..." while it can still be read.
+// around it (by the justification) when that is wider; the font shrinks down to `minHeight`, then the text is cut with
+// "…" (issue #379, round 190ul: it was narrowed down to 60 % first, squeezed glyphs).
 void drawFittingText (juce::Graphics& g, const juce::String& text, juce::Rectangle<float> area, juce::Justification just, juce::Font font,
-                      float minHeight = 7.5f, float room = 0.0f, float minScale = 0.6f);
+                      float minHeight = 7.5f, float room = 0.0f);
 
 // A fixed hint for a component (stored in its properties; wins over the tooltip).
 void setHint (juce::Component& c, const juce::String& text, bool hasMenu = false, bool automatable = false);

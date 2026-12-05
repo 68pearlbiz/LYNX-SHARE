@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/DragSongWatch.h"
+#include "ui/WheelScrollBar.h" // (issue #336)
 #include <array>
 #include <functional>
 #include <map>
@@ -13,16 +14,21 @@
 
 #include "ui/TouchInput.h"
 
+#include "core/FileMarkers.h" // round 190st (#316)
 #include "core/ArrangeOps.h"
 #include "core/RangeEdit.h"
 #include "core/AutoPointEdit.h"
 #include "core/InsertMark.h"
 #include "core/MagicLasso.h"
 #include "core/MeterBallistics.h"
+#include "core/MixerRows.h" // round 190so (#294, #295)
+#include "core/RoutingCables.h" // round 190sw (#292)
 #include "core/TrackHeaderGestures.h"
 #include "core/PickerSelection.h"
 #include "core/PlaylistOps.h"
 #include "core/PlaylistViewOptions.h"
+#include "core/TrackHeaderLayout.h" // round 190ss (#300)
+#include "core/ViewExtras.h"        // round 190ss (toolbarextras::headerRoom)
 #include "core/StripSilence.h"
 #include "core/TrackClips.h" // round 190ne
 #include "core/SimpleHeaderTarget.h" // round 190oo (CS-24)
@@ -47,6 +53,7 @@ class Shared; // (ui/LoopInfo.h, round 190kx)
 std::unique_ptr<juce::Component> makeSliceDialogForSnapshot (AudioEngine& engine, int clipIndex, int per);
 
 class PatternBlocksView;
+class MixerRowsView;
 class EffectsPanel;
 class PatternPicker;
 class VideoLanesView;
@@ -157,10 +164,10 @@ public:
     // for 0.1.33. Off = FL-exact. Playlist › View and Settings › LYNX extras ("dimUnselectedTracks").
     static inline bool dimUnselectedTracks = false;
     // PR #268 (round 190qm, a LYNX extra: FL 2026 greys a switched-off track's clips and header, its lane unchanged): a
-    // switched-off track's whole row steps back under a dark veil in the Pattern layout. On by default (owner, 2026-11-23:
-    // a visual extra that changes no gesture, file or sound); off = FL-exact. Playlist › View and Settings › LYNX extras
-    // ("darkenMutedTracks").
-    static inline bool darkenMutedTracks = true;
+    // switched-off track's whole row steps back under a dark veil in the Pattern layout. On by default in 0.1.32; off since
+    // issue #360 (round 190ti): a solo switches every other track off, and their rows went almost black. Off = FL-exact.
+    // Playlist › View and Settings › LYNX extras ("darkenMutedTracks").
+    static inline bool darkenMutedTracks = false; // (issue #360, round 190ti: off by default, FL's look)
     // Round 190rs (G-01, queue item 92), a LYNX extra on by default (text only): an unassigned track's header hint says
     // where its clips are heard ("plays Kick → insert 1 (KICK)"); off = FL's bare name ("routingHints")
     static inline bool routingHints = true;
@@ -274,6 +281,16 @@ public:
     // dragging audio files creates audio clips (and a channel for each)
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
+    // Issue #366 (round 190tp): files placed as a drop of them would place them, at the playhead (song mode; the start
+    // otherwise) on the selected track, or on the first track free there when none is selected: Ctrl+V with files copied in
+    // the file manager (core/OsPaste.h) and File › Import › Audio file...
+    void placeFilesAtPlayhead (const juce::StringArray& files);
+    // Ctrl+V's files: true when the system clipboard's files were pasted (LYNX's own clipboard is then left alone)
+    bool pasteSystemFiles();
+    // the track and tick placeFilesAtPlayhead uses (the checks)
+    std::pair<int, std::int64_t> playheadPlaceForCheck() const;
+    // round 190tp: the mouse a key action (Insert's slice) reads, for the checks (nullopt: the real mouse)
+    static inline std::optional<juce::Point<int>> mouseForCheck;
 
     // files dragged from the LYNX browser
     bool isInterestedInDragSource (const SourceDetails& details) override;
@@ -318,6 +335,35 @@ public:
     // For snapshots: the tool in use and a time selection over [fromBar, toBar).
     void setToolForSnapshot (EditTool tool) { tools.setTool (tool); }
     EditTool currentTool() const noexcept { return tools.getTool(); }
+    // round 190st (#339, #340): the Slice tool's hover line and a press / drag / Escape of it, for the checks
+    void sliceHoverForSnapshot (juce::Point<int> p) { updateSliceHover (p, true); }
+    int sliceHoverXForSnapshot() const noexcept { return sliceHoverX; }
+    bool slicingForSnapshot() const noexcept { return drag == Drag::knife; }
+    void slicePressForSnapshot (juce::Point<int> at)
+    {
+        drag = Drag::knife;
+        knifeFrom = knifeTo = at;
+        knifeSlanted = false;
+        knifeSnaps = true;
+        sliceHoverX = -1;
+        repaint();
+    }
+    void sliceDragForSnapshot (juce::Point<int> to, bool shift) { knifeTo = to; knifeSlanted = shift; repaint(); }
+    void sliceReleaseForSnapshot (bool snapOn = true)
+    {
+        if (drag == Drag::knife)
+            cutWithKnife (knifeFrom, knifeTo, snapOn, knifeSlanted);
+        drag = Drag::none;
+        repaint();
+    }
+    bool sliceKeyForSnapshot (const juce::KeyPress& key) { return handleKey (key); }
+    // round 190st (#314, #316, #291): for --audioedit190sttest
+    void copyFileMarkersForSnapshot (int clip) { copyFileMarkers (clip); }
+    std::vector<filemarkers::Flag> fileFlagsForSnapshot (int clip) const { return clipFileFlags (clip); }
+    std::vector<WarpPoint> warpMarkersForSnapshot (int clip) const { return clipWarpMarkers (clip); }
+    int warpHoverClipForSnapshot() const noexcept { return warpHoverClip; }
+    juce::Rectangle<float> gripBandForSnapshot (int clip) const { return gripBand (clip); }
+    bool gripDraggingForSnapshot() const noexcept { return drag == Drag::stretchGrip; }
     void setTimeSelectionForSnapshot (int fromBar, int toBar);
     // the selected clips (indices into the Playlist), for Tools › Consolidate playlist selection (round 168e)
     const std::vector<int>& getSelectedClips() const noexcept { return selection; }
@@ -327,11 +373,34 @@ public:
     void setScrollTickForSnapshot (double tick) { scrollTicks = tick; repaint(); }
     // round 190ig (--design190igshot): the vertical scroll in px, and one frame step (the playhead, FL's activity column)
     void setScrollYForSnapshot (int y) { scrollY = juce::jmax (0, y); updateScrollBars(); repaint(); }
+    juce::ScrollBar& vBarForCheck() noexcept { return vBar; } // (round 190sk, issue #336)
+    int scrollYForCheck() const noexcept { return scrollY; }
     // round 190nr: the site / Store picture "-playlist-fit.png" (the song zoomed to fit, as before 0.1.30's FL open zoom),
     // then the view as it was
     struct ViewForSnapshot { double pixelsPerTick, scrollTicks; int scrollY; };
     ViewForSnapshot viewForSnapshot() const noexcept { return { pixelsPerTick, scrollTicks, scrollY }; }
     void zoomAllForSnapshot() { zoomAll(); }
+    // round 190so (--playlistview190soshot, --selftest "playlistview190so")
+    int pinnedBandForSnapshot() const { return pinnedBand(); }
+    int pinnedRowsForSnapshot() const noexcept { return pinnedRows; }
+    int trackAtYForSnapshot (int y) const { return yToTrack (y); }
+    int trackYForSnapshot (int track) const { return trackToY (track); }
+    int tracksTopForSnapshot() const { return tracksTop(); }
+    juce::Rectangle<int> wideMeterWellForSnapshot (int track) const { return wideMeterWell (track); }
+    int bandScrollForSnapshot() const noexcept { return bandScroll; }
+    juce::PopupMenu viewTrackMenuForSnapshot (int track) { return buildTrackMenu (track); }
+    // the header levels a meter shows (insert: level and hold per side) and its highest peak, as a frame would set them
+    void setHeaderLevelsForSnapshot (int insert, float left, float right, float peakMax)
+    {
+        auto& l = headerLevels[insert];
+        l[0].level = left;
+        l[1].level = right;
+        l[0].peak = left * 1.1f;
+        l[1].peak = right * 1.1f;
+        headerPeakMax[insert].gain = peakMax;
+        repaint();
+    }
+    void stepMetersForSnapshot() { updateMeterColumn(); updateHeaderWidth(); refreshTrackLayout(); updateScrollBars(); resized(); repaint(); }
     // round 190qr (--selftest issues190qr): the gain handle of a clip (#274), a y on the markers' tags (#281)
     juce::Rectangle<float> gainHandleForSnapshot (int clip) const { return gainHandle (clip); }
     int markerTagYForSnapshot() const noexcept { return rulerTop + timelineHeight - 6; }
@@ -346,6 +415,20 @@ public:
     int numTracksForSnapshot() const { return numTracks(); } // (round 190gw)
     juce::Rectangle<int> trackLedForSnapshot (int track) const { return trackLed (track); } // (round 190jf)
     int headerWidthForSnapshot() const noexcept { return headerWidth; }
+    // round 190ss (--custom190ssshot): a header element's place: 0 M, 1 S, 2 volume, 3 pan, 4 I/O, 5 record arm, 6 inserts column
+    juce::Rectangle<int> headerPartForSnapshot (int track, int part) const
+    {
+        switch (part)
+        {
+            case 0: return trackLed (track);
+            case 1: return trackSolo (track);
+            case 2: return trackVolume (track);
+            case 3: return trackPan (track);
+            case 4: return trackIo (track);
+            case 5: return trackArm (track);
+            default: return trackInserts (track);
+        }
+    }
     // round 190jq (core/PlaylistViewOptions.h): the layout's own header width (without the dragged extra), the rows as
     // drawn (automation clips as lanes), and the switches' state read again (after Settings, the menu or a key)
     int headerBaseWidthForSnapshot() const noexcept { return headerBaseWidth; }
@@ -367,6 +450,7 @@ public:
     std::size_t warpMarkerCountForSnapshot (int clip) const { return clipWarpMarkers (clip).size(); }
     double clipFileSecondsForSnapshot (int clip) const { return clipFileSeconds (clip); }
     juce::PopupMenu getClipMenuForSnapshot (int index); // --snapshot: the clip menu of that clip
+    void applyClipMenuEdits (juce::PopupMenu& menu, int index) const; // round 190tr (#300): Customize › Menus
     // Round 190hp (slice B18, core/StripSilence.h): the audio clip menu's "Split at silence..." — these audio clips are
     // cut where they stay below the threshold and the quiet parts go (one undo step). Returns the clips made (0: nothing
     // to strip); `why` gets the hint shown. `canSplitAtSilence`: the clip is audio, its sample loaded and not warped.
@@ -540,6 +624,9 @@ public:
     // round 190jc (design190ia SG-2): the round "+" under the Simple tracks (the New-track chooser, as "+ Add track")
     std::function<void()> onSimpleAddTrack;
     juce::Rectangle<int> simpleAddButtonForSnapshot() const { return simpleAddButton(); }
+    int addRowForSnapshot() const { return dropLaneTrack(); }              // round 190uq: the row of the round "+"
+    bool dropStripShownForSnapshot() const { return dropLaneShown(); }   // round 190uq: the "Drop a loop..." strip is drawn
+    int yToTrackForSnapshot (int y) const { return yToTrack (y); }        // round 190uq
     void setDropLaneHotForSnapshot (bool hot) { setDropLaneHot (hot); }
     // round 190jc: View › Large controls changed (the Simple headers' sizes and row heights)
     void simpleLookChanged();
@@ -550,6 +637,10 @@ public:
     // on (ui/PatternBlocksView.h). `height` = the section's height in px (the divider drag); clamped to the window.
     void setBlocksHeight (int height);
     int blocksSectionHeight() const;
+    int mixerRowsSectionHeight() const;                       // round 190so (0: off or no row)
+    int bottomSectionsHeight() const { return blocksSectionHeight() + mixerRowsSectionHeight(); }
+    void setMixerRowsHeight (int height);
+    MixerRowsView* getMixerRowsForSnapshot() { return mixerRows.get(); }
     void togglePatternBlocks();       // the option, asking what to do with existing blocks when it goes off
     void turnBlocksIntoClips();       // FL's "Turn pattern instances into clips"
     void scrollTicksBy (double ticks); // (the blocks section's drag past its edges)
@@ -558,7 +649,8 @@ public:
     // has video tracks. `height` = the section's height (the divider drag; 0 = fit the lanes), clamped to the window.
     void setVideoHeight (int height);
     int videoSectionHeight() const;
-    int tracksTop() const { return headerHeight + sectionsLaneHeight() + chordLaneHeight() + videoSectionHeight(); } // the clip tracks' top edge
+    int tracksTop() const { return paintTracksTop >= 0 ? paintTracksTop : laneTracksTop(); } // the clip tracks' top edge
+    int laneTracksTop() const { return headerHeight + sectionsLaneHeight() + chordLaneHeight() + videoSectionHeight(); }
     // The Sections lane (round 190ol, core/Sections.h; owner decision O-1): a thin lane under the ruler with the song's
     // sections. Simple: shown once the song has a section (the title bar's "Sections" button adds the first one, or hides
     // and shows it again); Pattern: the LYNX extra "Sections lane" (Playlist menu › View), off by default; Clip-launch: off.
@@ -595,10 +687,15 @@ public:
     // playlist tracks routed to this track")
     void selectTracks (const std::vector<int>& tracks);
     const std::vector<int>& getSelectedTracks() const noexcept { return selectedTracks; }
+    // Issue #292 (round 190sw): the routing cables' gutter beside the Playlist (ui/RoutingCablesView.h) is told when the
+    // Playlist painted or the song changed; it repaints only when its rows, the selection or the routing moved. Called only
+    // while the extra is on (routecables::on).
+    std::function<void()> onCablesStale;
 
 private:
     enum class Drag { none, move, resize, trimLeft, slip, erase, seek, loop, select, fadeIn, fadeOut, paint, muting, knife, zoomRange, listen, pan, timeMove, timeShift, autoPoint, autoTension,
                       lanePoint, laneTension, laneDraw, trackResize, headerSelect, preview, trackZoom, heightZoom, timeZoom, perfLaunch, clipGain, swipe, warpMarker,
+                      stretchGrip, // (round 190st, issue #291)
                       tempoMarker, marker, headerMove, regionLoop, headerWidth, fadeTension,
                       pointBand, pointsMove, pen, // (round 190lw, issue #207)
                       range, rangeMove }; // (round 190pa, P14)
@@ -646,6 +743,17 @@ private:
     // #191.3: automation clips drawn as lanes under their owner track (a projection of the rows; the song is untouched)
     cliplanes::Projection projection;
     std::uint64_t projectionStamp = ~(std::uint64_t) 0;
+    // Round 190so (issue #293, core/PinnedTracks.h): the pinned rows are the projection's first `pinnedRows` rows, drawn in a
+    // band under the ruler that doesn't scroll with the others (`pinnedTotal` px tall; the band shows at most 40 % of the
+    // view and scrolls inside by `bandScroll` beyond that). Painted in two passes: the scrolled rows with the band left out,
+    // then the band alone (paintBody runs once while no track is pinned).
+    int pinnedRows = 0, pinnedTotal = 0, bandScroll = 0;
+    enum class BandPass : std::uint8_t { all, scrolled, band };
+    BandPass bandPass = BandPass::all;
+    int pinnedBand() const; // the band's height in px (0: nothing pinned)
+    juce::Rectangle<int> pinnedBandArea() const;
+    void paintBody (juce::Graphics& g);
+    void paintPinMarks (juce::Graphics& g);
     std::vector<juce::String> laneNames; // [track] the name a lane's header shows (its clips' automation)
     bool clipLanesShown() const noexcept;
     void updateProjection (int count);
@@ -766,6 +874,9 @@ private:
     int trackToY (int track) const;
     int yToTrack (int y) const;
     int numTracks() const;
+    // Round 190sz (QUEUE item 57): read once for the length of a paint (paint() sets them): the clip tracks' top, which
+    // trackToY added up from the lanes for every clip, and the track count, which scans every clip; -1 = not painting
+    int paintTracksTop = -1, paintNumTracks = -1;
     // track rows have their own heights (Song::playlistTracks[i].height): tops are cached here
     std::vector<int> trackTops;          // top of each track from the first one, plus the total at the end
     void refreshTrackLayout();
@@ -777,6 +888,21 @@ private:
     int defaultRowHeight() const { return scaledHeight (baseRowHeight()); }
     juce::Rectangle<int> trackZoomHandle() const;
     void setTrackZoom (double zoom, int anchorY);
+    // round 190td (item 74): FL's zoom levels (0..132, the row 16 + 2 × level px) in the Pattern layout
+    static constexpr int flMaxZoomLevel = 132;
+    bool flZoomLevels() const noexcept;
+    int flZoomLevel() const;
+    void stepFlZoomLevel (int levels, int anchorY);
+public:
+    int flZoomLevelForCheck() const { return flZoomLevel(); }
+    void stepFlZoomLevelForCheck (int levels) { stepFlZoomLevel (levels, 0); }
+    double trackZoomForCheck() const noexcept { return trackZoom; }
+private:
+    double maxTrackZoom() const;
+    // FL 2026's Shift+5 track zoom (round 190tc): FL's largest zoom level, and the view height it leaves free (px)
+    static constexpr int flMaxRowZoom = 132, flShift5Margin = 26;
+    std::optional<double> zoomTracksToSelection();
+    double trackZoomBeforeSelection = -1.0; // the tracks' zoom before the last Shift+5 (−1: none)
     double trackZoomStart = 1.0;
     // FL 2026 middle-drag zooms (round 167t, issue #26): Ctrl+middle-drag on the clips = track height around the
     // track under the mouse; middle-drag on the ruler / Alt+middle-drag on the clips = time zoom
@@ -820,7 +946,12 @@ private:
     int clipAt (int x, int y, bool& onRightEdge, bool& onLeftEdge) const;
     Clip makeBrushClip (int track, std::int64_t start) const; // what a click on empty space places
     Clip makeSourceClip (ClipKind kind, int index, int track, std::int64_t start) const; // a Picker entry's plain clip
-    void cutWithKnife (juce::Point<int> from, juce::Point<int> to, bool snapOn);
+    // FL's Slice (round 190st, live check raw/g-s*): a plain drag cuts every track from the press's to the pointer's at the
+    // pointer's x; `slanted` (Shift held, as FL) cuts each track where the line from the press point passes its middle
+    gesture::Action leftActionFor (gesture::Target target, gesture::Mods mods) const; // (round 190ut: the press's action, per layout)
+    void cutWithKnife (juce::Point<int> from, juce::Point<int> to, bool snapOn, bool slanted = true);
+    // the rows a plain Slice drag cuts (the press's track to the pointer's), as y from / to (round 190st)
+    juce::Range<int> sliceRows (juce::Point<int> from, juce::Point<int> to) const;
     void zoomToTicks (double from, double to);
     void zoomIn (int anchorX);
     void zoomOut (int anchorX);
@@ -865,6 +996,45 @@ private:
     double warpStripSeconds (int clip, juce::Point<int> p) const; // round 190gi: a double-click on the flag strip
     int warpClip = -1, warpIndex = -1;
     double warpBeat = 0.0; // the dragged marker's beat (shown while dragging, applied on release)
+    // ---- round 190st (src/ui/PlaylistStretch190st.inc) ----
+    // #314: Shift + drag on a flag slides the audio under the marker (its new file second, shown while dragging); the
+    // markers and the tick under the mouse at the press; the clip whose flag the mouse is on (the speed readout)
+    bool warpSlides = false;
+    double warpSlideSeconds = 0.0, warpDownTick = 0.0;
+    std::vector<WarpPoint> warpBefore;
+    int warpHoverClip = -1;
+    void updateWarpHover (juce::Point<int> p);
+    void paintStretchSpeeds (juce::Graphics& g, const Clip& c, int index, juce::Rectangle<float> body, const std::vector<WarpPoint>& markers) const;
+    void addStretchMarkerMenu (juce::PopupMenu& menu, int index, std::shared_ptr<const SampleData> sample, const juce::String& path, bool warpable);
+    bool flagMenu (const juce::MouseEvent& e, int hit);        // a right click on a flag: its menu
+    bool flagDoubleClick (const juce::MouseEvent& e, int hit); // a double click on a flag removes it
+    bool runStretchAction (const std::string& id);             // the key map's playlist.addStretchMarker / stretchLonger...
+    // #316: the WAV's cue points of an audio clip where it plays them (empty: none, a reversed clip, Live's look)
+    std::shared_ptr<const SampleData> clipSampleData (int index) const;
+    // (per channel: its path and the library's sample, held weakly; a clip paint costs no lock or string once seen)
+    struct FileSampleSlot
+    {
+        std::string path;
+        std::weak_ptr<const SampleData> data;
+    };
+    mutable std::vector<FileSampleSlot> fileSampleCache;
+    std::vector<filemarkers::Flag> clipFileFlags (int index) const;
+    void paintFileFlags (juce::Graphics& g, const std::vector<filemarkers::Flag>& flags, juce::Rectangle<float> body, bool lines) const;
+    std::optional<filemarkers::Flag> fileFlagAt (int index, juce::Point<int> p) const;
+    juce::String fileFlagHint (const filemarkers::Flag& f, double sampleRate) const;
+    void copyFileMarkers (int index);
+    // #291: the stretch grip (the band under an audio clip's title while STRETCH is on and the extra is)
+    bool gripActive (int index) const;
+    juce::Rectangle<float> gripBand (int index) const;
+    void paintGrip (juce::Graphics& g, juce::Rectangle<float> band) const;
+    bool gripMouseDown (const juce::MouseEvent& e, int hit);
+    void gripMouseDrag (const juce::MouseEvent& e);
+    bool gripWheel (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel);
+    juce::String gripText (const Clip& c) const;
+    int gripClip = -1;
+    double gripDownTick = 0.0, gripGrab = 0.0, gripStretch0 = 1.0;
+    std::int64_t gripLength0 = 0;
+    std::vector<Clip> gripOriginals;
     void updateScrollBars();
     bool isSelected (int index) const;
     void setSelection (std::vector<int> indices);
@@ -878,6 +1048,16 @@ private:
     juce::PopupMenu markerMenu (int index, int x); // FL's marker menu (round 190ri)
     void deleteTracksAsked (std::vector<int> tracks); // (round 190ri: FL's question for more than one)
     void moveTracksBy (std::vector<int> tracks, int direction);
+    // Issue #365 (round 190tp): where files land (a drop at a point, or a paste at the playhead) and the one place that
+    // puts them there
+    struct FilesPlace
+    {
+        int track = 0;
+        std::int64_t start = 0;
+        bool onHeader = false, inTracks = true;
+        std::optional<juce::Point<int>> point; // a drop's point (a sample dropped on an audio clip replaces its sample)
+    };
+    void placeFiles (const juce::StringArray& files, const FilesPlace& place);
 public:
     juce::PopupMenu markerMenuForSnapshot (int index) { return markerMenu (index, 0); }
 private:
@@ -885,6 +1065,11 @@ public:
     // (round 190ol: the menu itself, also for the shots). Issue #281 (round 190qr): `y` is the press; on a marker's tag
     // (markerTagAt) the menu is that marker's, wherever on the tag, as FL's
     juce::PopupMenu rulerMenu (int x, int y = -1);
+    // FL's Time markers › submenu (round 190tm, QUEUE 0.1.33 item 93): the ruler menu's and the Playlist ▾ menu's (FL has it
+    // in both). `jumpTick`: where "Add jump to next bar" puts its skip (the ruler: the clicked bar; the ▾ menu: the song
+    // position, as FL's)
+    juce::PopupMenu timeMarkersMenu (std::int64_t jumpTick);
+    std::int64_t songPositionForMenu() const { return snap ((double) songPositionTick(), true); }
 private:
     static juce::String markerLabel (const Marker& m);   // the text of a marker's tag on the ruler
     int markerTagAt (int x, int y) const;                 // the marker whose tag is under (x, y), or -1
@@ -901,7 +1086,8 @@ private:
     std::int64_t tempoDragTick = 0;
     // FL 2026's Playlist › Time markers keys (round 167k): Alt+T, Ctrl+T, Shift+Alt+T, Shift+T
     std::int64_t songPositionTick() const;      // the playhead (song position), wrapped like centreOnPlayhead
-    void addMarkerByKey();                      // "Add one..." at the time selection / visible playhead / first bar
+    void addMarkerByKey();
+    std::int64_t markerAddTick() const; // where Add one... / Add key marker put a marker (FL FUN_01229d20)                      // "Add one..." at the time selection / visible playhead / first bar
     void addAutoMarker();                       // "Add auto" at the playhead, on the grid
     void addSignatureChangeByKey();             // "Add time signature change..." (dialog)
     void placeLoopMarker();                     // "Place loop" at the time selection / first bar in view
@@ -1062,6 +1248,17 @@ private:
     juce::Rectangle<int> trackSolo (int track) const;
     juce::Rectangle<int> trackVolume (int track) const;
     juce::Rectangle<int> trackPan (int track) const;
+    // round 190ss (#300): the linked header's M place, its first row's leftmost button, its second row (fader, pan, I/O)
+    juce::Rectangle<int> linkedAnchor (int track) const;
+    int linkedFirstRowLeft (int track) const;
+    trackheader::Body linkedBody (int track) const;
+    juce::Rectangle<int> trackIo (int track) const; // the I/O column (empty: none)
+    void paintIo (juce::Graphics& g, int track, bool hovered);
+public:
+    std::function<void (int insert)> onShowInsertRouting; // a click on the I/O column: the insert in the Mixer
+    std::function<void()> onCustomizeHeader;              // the linked header's menu › Track header elements...
+    void trackHeaderLayoutChanged();                     // Customize › Track header changed the elements
+private:
     juce::Rectangle<int> trackFx (int track) const;
     juce::String simpleFxPreset (int track) const; // round 190ld (DS-13): the insert's chain preset ("" = none)
     int simpleFxWidth (int track) const;
@@ -1069,6 +1266,8 @@ private:
     // issue #154 (round 190ht): the insert effects column of a linked header (empty: not shown on this track), the
     // width it takes, the row under a point (an effect index, trackinserts::addRow, -1), its painting and gestures
     juce::Rectangle<int> trackInserts (int track) const;
+    static juce::Rectangle<int> insertsFxSwitch (juce::Rectangle<int> addRow); // (issue #320, round 190sr)
+    bool insertsOnFxSwitch (int track, juce::Point<int> p) const;
     int insertsColumn() const;
     int insertsItemAt (int track, juce::Point<int> p) const;
     int insertsFirst (int track) const; // the first row shown (the list's scroll)
@@ -1102,6 +1301,7 @@ private:
     static constexpr int linkedTwoRows = 34;
     void selectTrackChannel (int track); // the Simple workflow: a header click selects the track's channel
     int dropLaneTrack() const;          // the row the "drop files here" lane is drawn on, -1 none
+    int simpleClipChannel (int clip) const; // round 190uq: the channel a double-click on a clip opens (Simple, Track-only)
     bool dropLaneShown() const;         // round 190qu: its strip and "+" are drawn (an empty project, or always on)
     // a level drag on a Simple header: 1 volume, 2 pan (0 none)
     int levelDrag = 0, levelInsert = -1;
@@ -1142,7 +1342,8 @@ private:
     std::unique_ptr<juce::Component> addTrackButton;
 
     AudioEngine& engine;
-    juce::ScrollBar hBar { false }, vBar { true }; // hBar is hidden: the overview strip scrolls sideways
+    juce::ScrollBar hBar { false };
+    ui::WheelScrollBar vBar { true }; // hBar is hidden: the overview strip scrolls sideways (vBar: issue #336, the wheel scrolls as over the grid)
     OverviewBar overview;
     void paintOverview (juce::Graphics& g, juce::Rectangle<float> area, double total);
     std::size_t overviewSignature = 0; // the clips drawn in the overview (repaints it when they change)
@@ -1152,7 +1353,7 @@ private:
     IconButton followButton { "follow", Icon::follow }; // Follow (auto scrolling) on/off, EditorGlobals (round 162)
     void quantizeClips (double strength); // the selected clips' starts (all clips without a selection)
     // FL 2026's keys 7 / 8 / 9 (round 167k): the selected audio clips' own pitch one semitone down / up, reverse
-    void pitchSelectedAudioClips (int semitones);
+    void pitchSelectedAudioClips (int semitones, bool incremental = false);
     void reverseSelectedAudioClips();
     int titleInsetLeft = 0, titleInsetRight = 0; // the window's title and buttons share the toolbar row
     bool toolbarFitsNarrow = false; // (round 181a; beside the clip grid only)
@@ -1177,6 +1378,9 @@ private:
     void abandonDrag();
     bool dragSurvivesSwap(); // checks a foreign change: true = go on, false = the drag was abandoned
     std::vector<int> selection, selectionBefore;
+    // round 190ut (FL 2026, raw/e07-e09): a Shift box adds its clips (1) or takes them out (-1), as the first clip it met
+    // was; 0 until it meets one
+    int boxMode = 0;
     juce::Rectangle<int> rubberBand;
     std::int64_t loopAnchor = 0;
     std::int64_t rulerMark = -1; // issue #211 (round 190mq): the last single click on the ruler, FL's paste anchor; -1 = none
@@ -1186,6 +1390,15 @@ private:
     std::int64_t nextPaintTick = 0;
     Clip paintClip;
     juce::Point<int> knifeFrom, knifeTo;
+    // issue #340 (round 190st, LYNX extra sliceextras::hoverLine): the x where a click of the Slice tool would cut, while
+    // the tool hovers the arrangement (−1: none)
+    int sliceHoverX = -1;
+    bool knifeSlanted = false; // round 190st: Shift held during the Slice drag (FL's slanted line)
+    bool knifeSnaps = true;    // round 190st: Alt not held (the held line sits where the snapped cut lands)
+    void updateSliceHover (juce::Point<int> p, bool snapOn);
+    int sliceCutX (int x, bool snapOn) const; // the x a Slice click at `x` cuts at (cutWithKnife's rounding)
+    void paintSliceLine (juce::Graphics& g, int x, int toY, float alpha) const; // the hover line
+    void paintKnifeLine (juce::Graphics& g) const; // FL's held line (vertical, or slanted with Shift)
     std::size_t knownClipCount = 0;
     static inline std::vector<Clip> clipboard;
     static inline trackclips::Carried clipboardPatterns; // round 190ne: the track clips the clipboard's clips play
@@ -1378,6 +1591,7 @@ private:
         bool solo = false, volume = false, pan = false, fx = false; // the Simple headers' controls (round 184a)
         bool addTrack = false; // round 190jc: the round "+" under the Simple tracks
         bool shared = false;   // round 190oo (CS-24): the Simple header's "shared" mark
+        bool io = false;       // round 190ss (#300): the linked header's I/O column
         int divider = -1; // the track whose bottom edge in the headers is under the mouse (resizes it)
         int insertItem = -1; // issue #154: the insert effects column's row (an effect, trackinserts::addRow; -1 none)
         bool insertLed = false; // ... and its on/off dot
@@ -1387,7 +1601,7 @@ private:
             return fade == o.fade && clip == o.clip && track == o.track && target == o.target && header == o.header && led == o.led && arrow == o.arrow
                    && arm == o.arm && input == o.input && audition == o.audition && solo == o.solo && volume == o.volume && pan == o.pan && fx == o.fx
                    && divider == o.divider && insertItem == o.insertItem && insertLed == o.insertLed && addTrack == o.addTrack
-                   && shared == o.shared;
+                   && shared == o.shared && io == o.io;
         }
     };
     Hover hover;
@@ -1420,7 +1634,11 @@ private:
     int meterColumn = 0;             // px at the right of the headers for the meters (0 = no track shows one)
     // the column at the headers' right edge: FL's selection strip (9 px, live check 190gu B1; the meters sit in it), or
     // in the Simple headers the meters' column alone
-    int rightColumn() const noexcept { return simpleHeaders ? meterColumn : trackhdr::selectionStripWidth; }
+    int rightColumn() const noexcept { return simpleHeaders || wideMeters() ? meterColumn : trackhdr::selectionStripWidth; }
+    // round 190so (issue #295, LYNX extra): the header meters wide (core/MixerRows.h › widemeter), left of FL's 9 px strip
+    bool wideMeters() const noexcept { return widemeter::on && ! simpleHeaders && meterColumn == widemeter::width; }
+    std::map<int, widemeter::PeakMax> headerPeakMax; // per mixer track shown: the highest peak since a reset
+    juce::Rectangle<int> wideMeterWell (int track) const; // the meter of a header (empty: none)
     std::map<int, std::array<meters::PeakHold, 2>> headerLevels; // per mixer track shown
     double headerMeterMs = -1.0;
 
@@ -1475,7 +1693,14 @@ public:
     std::size_t viewStackDepth() const noexcept { return viewStack.depth(); }
     bool feelFrameForTests (double nowMs) { return feelFrame (nowMs); }
     juce::Rectangle<int> gridAreaForSnapshot() const { return gridArea(); }
+    // round 190tc (FL's Shift+5 track zoom): the vertical zoom, a track's row height and the drawn row of its top
+    double trackZoomForSnapshot() const noexcept { return trackZoom; }
+    int trackHeightForSnapshot (int track) const { return heightOf (track); }
+    void zoomToSelectionForSnapshot() { zoomToSelection(); settleViewGlide(); }
+    void resetTrackZoomForSnapshot() { trackZoom = 1.0; refreshTrackLayout(); updateScrollBars(); repaint(); }
     OverviewBar& overviewForSnapshot() noexcept { return overview; }
+    static constexpr int rulerTopForSnapshot() noexcept { return rulerTop; } // (round 190uo)
+    void settleViewForSnapshot() { settleViewGlide(); }                     // (round 190uo)
     std::vector<int> clipSelectionForSnapshot() const { return selection; }
     viewstack::View viewNowForTests() const { return currentView(); }
 
@@ -1484,6 +1709,11 @@ private:
     // Pattern Blocks (round 170f)
     friend class PatternBlocksView;
     std::unique_ptr<PatternBlocksView> blocksView;
+    // round 190so (#294, kainproctor): the Master and return rows under the clip tracks (ui/MixerRowsView.h)
+    friend class MixerRowsView;
+    friend class RoutingCablesView; // round 190sw (#292): reads the rows' places
+    std::unique_ptr<MixerRowsView> mixerRows;
+    int mixerRowsHeight = 0; // the dragged height (0: every row at its full height)
     int blocksHeight = 0; // 0 = the default (a third of the grid)
     bool blocksShown = false;
     // Video tracks (round 174d)
@@ -1535,7 +1765,7 @@ public:
     // order they were picked; empty when none is picked.
     std::vector<int> pickedPatterns() const;
 
-    std::function<void()> onOpenPattern;
+    std::function<void (bool altDown)> onOpenPattern;
     std::function<void()> onPatternMenu; // right click on a pattern (it is the current one by then)
     std::function<void()> onNewPattern;  // the "+" under the pattern list
     static constexpr int width = 150;
@@ -1643,8 +1873,28 @@ public:
     // the Playlist's toolbar starts after the window title; the pattern picker column (when shown) sits under the title
     void applyTitleInsets()
     {
-        playlist.setTitleBarInsets (juce::jmax (0, titleLeft - (pickerHidden ? 0 : PatternPicker::width)), titleRight);
+        playlist.setTitleBarInsets (juce::jmax (0, titleLeft - (pickerHidden ? 0 : PatternPicker::width) - cablesWidth()), titleRight);
     }
+
+    // Issue #292 (round 190sw): the routing cables' gutter, left of the Playlist while it shows (not owned; nullptr = none).
+    // Hidden, it takes no width.
+    void setCables (juce::Component* c)
+    {
+        if (cables != nullptr && cables != c)
+            removeChildComponent (cables);
+        cables = c;
+        if (cables != nullptr)
+            addChildComponent (*cables);
+        cablesChanged();
+    }
+    // the gutter was shown or hidden
+    void cablesChanged()
+    {
+        applyTitleInsets();
+        resized();
+        repaint();
+    }
+    int cablesWidth() const noexcept { return cables != nullptr && cables->isVisible() ? routecables::gutterWidth : 0; }
 
     // The clip grid (Clip-launch workflow, round 181a): not owned, nullptr in Pattern workflow. Beside the Playlist, or
     // alone, or hidden while only the Playlist shows. Small windows give the grid at least what it needs to be usable.
@@ -1728,6 +1978,17 @@ public:
             overlay->setBounds (getLocalBounds().withTrimmedTop (PlaylistComponent::toolbarHeight));
     }
 
+    // the Playlist in `area`, the cables' gutter (when shown) taking its left edge under the toolbar band
+    void placePlaylist (juce::Rectangle<int> area)
+    {
+        if (const auto w = cablesWidth(); w > 0)
+        {
+            const auto gutter = area.removeFromLeft (juce::jmin (w, area.getWidth() / 3));
+            cables->setBounds (gutter.withTrimmedTop (PlaylistComponent::toolbarHeight));
+        }
+        playlist.setBounds (area);
+    }
+
     void layoutChildren()
     {
         auto area = getLocalBounds();
@@ -1738,7 +1999,7 @@ public:
         if (pickerHidden)
         {
             picker.setVisible (false);
-            playlist.setBounds (area);
+            placePlaylist (area);
             return;
         }
         if (clipGrid != nullptr && gridView != GridView::song)
@@ -1757,21 +2018,22 @@ public:
             if (! pickerFits)
             {
                 picker.setBounds (area.withWidth (0));
-                playlist.setBounds (area);
+                placePlaylist (area);
                 return;
             }
         }
         auto column = area.removeFromLeft (PatternPicker::width);
         picker.setBounds (titleLeft > 0 ? column.withTrimmedTop (PlaylistComponent::toolbarHeight) : column);
-        playlist.setBounds (area);
+        placePlaylist (area);
     }
 
     void paint (juce::Graphics& g) override
     {
         if (pickerHidden)
             return; // (the Playlist fills the area)
-        // the toolbar band above the picker (and above the grid, when one is beside the Playlist)
-        const auto bandWidth = clipGrid != nullptr ? picker.getRight() : PatternPicker::width;
+        // the toolbar band above the picker (and above the grid, when one is beside the Playlist), and above the cables'
+        // gutter (round 190sw)
+        const auto bandWidth = (clipGrid != nullptr ? picker.getRight() : PatternPicker::width) + cablesWidth();
         g.setColour (theme::colour::bg3);
         g.fillRect (0, 0, bandWidth, PlaylistComponent::toolbarHeight);
         g.setColour (theme::colour::border);
@@ -1790,6 +2052,7 @@ private:
     bool pickerHidden = false;
     juce::Component* detailView = nullptr;
     std::function<int (int)> detailHeightFor;
+    juce::Component* cables = nullptr; // (round 190sw, #292; not owned)
 };
 // Round 190jn (design190ia CL-17, owner decision): View › "Tall Arrangement lanes" in the Clip-launch layout's Live look
 // (a preference, off by default: Live's 19 px collapsed lanes; on: LYNX's 38 px rows). PlaylistComponent::liveLanesChanged

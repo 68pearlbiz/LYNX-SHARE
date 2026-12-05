@@ -1,5 +1,5 @@
 ---
-source: a9ef5dbc8f
+source: 70925230fe
 ---
 ![O layout de lançamento de clipes: uma grade de clipes e cenas à esquerda, o Picker e a Playlist à direita](/assets/img/cliplaunch.webp)
 
@@ -64,7 +64,7 @@ Quando você abre um set do Live, os clipes e cenas de Session dele vão para a 
 
 `Exibir › Estilo de layout › Layout Simple` é uma janela só com as faixas e a linha do tempo, no estilo do BandLab e do FL Studio Mobile, e serve bem para uma primeira música. `Exibir › Painel da faixa` mostra um painel sob a linha do tempo para a faixa selecionada, com as abas `Efeitos`, `Instrumento`, `Teclado` e `Editor`. Neste layout, o menu `Ajuda` tem `Tour da primeira música` e `Tela de boas-vindas...`, que oferece uma primeira música em sete passos, uma música de demonstração ou um projeto vazio. Veja [Layout simples](/wiki/simple-layout/).
 
-`Letra e anotações` e `Igualar à referência...` no menu `Exibir`, e `Voz limpa` no menu de um insert do Mixer, existem em todos os layouts. No layout Simple, `Voz limpa` também está no menu de uma faixa.
+`Letra`, `Anotações` e `Igualar à referência...` no menu `Exibir`, e `Voz limpa` no menu de um insert do Mixer, existem em todos os layouts. No layout Simple, `Voz limpa` também está no menu de uma faixa.
 
 ## Voltar
 
@@ -78,6 +78,7 @@ Escolha `Exibir › Estilo de layout › Layout Pattern (padrão)`. O layout de 
 - Existem ações seguintes para clipes, não para cenas.
 - As faixas de automação ligadas à mão no layout de lançamento de clipes não são mantidas quando você volta.
 - Com o layout Pattern selecionado, nada da grade é carregado.
+- No layout de lançamento de clipes a música continua tocando depois do último clipe, como o Arrangement do Ableton Live, então os clipes lançados continuam tocando. Com a região de loop ligada, ela fica em loop. Os layouts Pattern e Simple voltam ao início no fim da música, como o FL Studio.
 
 ## Veja também
 

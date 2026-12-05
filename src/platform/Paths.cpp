@@ -1,8 +1,12 @@
 #include "platform/Paths.h"
 
+#include "core/FlatpakPlugins.h"
 #include "core/FlpImport.h"
 #include "core/TestProfile.h"
 #include "platform/Package.h"
+#include "engine/SafeWrite.h"
+
+#include <atomic>
 
 #include <algorithm>
 #include <iterator>
@@ -139,6 +143,8 @@ juce::FileSearchPath standardPluginFolders()
    #else
     // VST3 and CLAP specs' Linux folders, LV2's usual ones and the de-facto VST2 ones; the lib64 variants are where
     // Fedora, openSUSE and other 64-bit-libdir distributions install them
+    // PR #386: in the Flatpak, the LinuxAudio plugin extensions' folders too (core/FlatpakPlugins.h)
+    const auto inFlatpak = flatpak::running();
     for (const auto* format : { "vst3", "clap", "lv2", "vst" })
     {
         paths.add (home().getChildFile (juce::String (".") + format));
@@ -149,6 +155,8 @@ juce::FileSearchPath standardPluginFolders()
             if (const juce::File lib (root); lib.isDirectory() && ! lib.isSymbolicLink() && lib.getChildFile (format).isDirectory()
                 && ! lib.getChildFile (format).isSymbolicLink())
                 paths.add (lib.getChildFile (format));
+        if (const auto path = flatpak::pluginFolder (format, inFlatpak); ! path.empty())
+            paths.add (juce::File (juce::String::fromUTF8 (path.string().c_str())));
     }
    #endif
     paths.add (settingsFolder().getChildFile ("Plugins"));
@@ -301,3 +309,57 @@ double fileBirthSeconds (const juce::File& file)
 }
 
 } // namespace lynx::platform
+
+// ---------------------------------------------------------------------------------------------------------------
+// ffmpeg (round 190ud: from ui/VisualEditors.cpp, unchanged)
+namespace lynx
+{
+namespace
+{
+std::atomic<bool> ffmpegHidden { false };
+}
+
+void hideFfmpegForTests (bool hidden) noexcept { ffmpegHidden.store (hidden); }
+
+juce::File findFfmpeg()
+{
+    if (ffmpegHidden.load())
+        return {};
+    const auto remembered = platform::settingsFile ("ffmpeg-location.txt");
+    if (remembered.existsAsFile())
+    {
+        const juce::File f (remembered.loadFileAsString().trim());
+        if (f.existsAsFile())
+            return f;
+    }
+#if JUCE_WINDOWS
+    const juce::String name = "ffmpeg.exe";
+    const auto sep = ';';
+#else
+    const juce::String name = "ffmpeg";
+    const auto sep = ':';
+#endif
+    juce::StringArray dirs;
+    dirs.addTokens (juce::SystemStats::getEnvironmentVariable ("PATH", {}), juce::String::charToString (sep), "\"");
+#if JUCE_WINDOWS
+    const auto local = juce::SystemStats::getEnvironmentVariable ("LOCALAPPDATA", {});
+    const auto user = juce::SystemStats::getEnvironmentVariable ("USERPROFILE", {});
+    const auto programs = juce::SystemStats::getEnvironmentVariable ("ProgramFiles", "C:\\Program Files");
+    dirs.addArray ({ local + "\\Microsoft\\WinGet\\Links", "C:\\ProgramData\\chocolatey\\bin", user + "\\scoop\\shims", "C:\\ffmpeg\\bin",
+                     programs + "\\ffmpeg\\bin", juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getFullPathName() });
+#else
+    dirs.addArray ({ "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/snap/bin",
+                     juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory().getFullPathName() });
+#endif
+    for (const auto& d : dirs)
+        if (d.isNotEmpty() && juce::File::isAbsolutePath (d))
+            if (const auto f = juce::File (d).getChildFile (name); f.existsAsFile())
+                return f;
+    return {};
+}
+
+void setFfmpegLocation (const juce::File& exe)
+{
+    safewrite::replaceWithText (platform::settingsFile ("ffmpeg-location.txt"), exe.getFullPathName());
+}
+} // namespace lynx

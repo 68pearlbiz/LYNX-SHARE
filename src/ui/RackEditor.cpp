@@ -1,4 +1,5 @@
 #include "ui/RackEditor.h"
+#include "ui/FlMods.h" // (issue #393: FL's Ctrl role, ⌘ on a Mac, as the texts say)
 #include "engine/SafeWrite.h"
 
 #include <algorithm>
@@ -31,7 +32,9 @@
 #include "ui/PluginPicker.h"
 #include "ui/PluginWindow.h"
 #include "ui/Theme.h"
+#include "core/LynxDrums.h"
 #include "ui/ToolWindow.h"
+#include "ui/WindowOwner.h"
 
 // Layout from Live 12.4's rack (REA_rodada183c §8 [SHOT] live/ref-live-rack-deviceview.png), drawn in LYNX's style:
 // view column | variations | macros (2 rows) | chain list | zone editor | the selected chain's devices.
@@ -993,7 +996,7 @@ struct RackView::Impl
             g.setColour (lit ? col::accent : col::bg4);
             g.fillRoundedRectangle (b, theme::radius::sm);
             g.setColour (lit ? col::onAccent : col::textSecondary);
-            g.drawFittedText (columnLabel (items[(std::size_t) k]), b.toNearestInt(), juce::Justification::centred, 1, 0.6f);
+            g.drawFittedText (columnLabel (items[(std::size_t) k]), b.toNearestInt(), juce::Justification::centred, 1, 1.0f);
         }
 
         if (const auto save = saveButton(); ! save.isEmpty() && save.getY() > (items.empty() ? column.getY() : columnButton ((int) items.size() - 1).getBottom()))
@@ -1101,11 +1104,11 @@ struct RackView::Impl
             g.setColour (live ? (mapped ? theme::livelook::padName : theme::livelook::raised) : mapped ? col::info.withAlpha (0.35f) : col::bg3);
             g.fillRoundedRectangle (plate, live ? 0.0f : theme::radius::sm);
             g.setColour (live ? (mapped ? theme::livelook::ink : theme::livelook::text) : mapped ? col::textPrimary : col::textDisabled);
-            g.drawFittedText (macroName (m), plate.toNearestInt().reduced (2, 0), juce::Justification::centred, 1, 0.8f);
+            g.drawFittedText (macroName (m), plate.toNearestInt().reduced (2, 0), juce::Justification::centred, 1, 1.0f);
             auto valueRow = cell.withTrimmedBottom (owner.mapping ? 15 : 0);
             valueRow = valueRow.removeFromBottom (13);
             g.setColour (live ? theme::livelook::text : mapped ? col::textPrimary : col::textSecondary);
-            g.drawFittedText (macroText (m, r.macros[(std::size_t) m].value), valueRow, juce::Justification::centred, 1, 0.8f);
+            g.drawFittedText (macroText (m, r.macros[(std::size_t) m].value), valueRow, juce::Justification::centred, 1, 1.0f);
             if (owner.mapping && live) // round 190nc: Live's Map pill (190my l8 x 274..316 y 889..901)
             {
                 const auto button = mapButton (m).toFloat();
@@ -1173,7 +1176,7 @@ struct RackView::Impl
             g.setColour (col::textSecondary);
             const auto title = [&g] (const juce::String& text, juce::Rectangle<int> cell) {
                 if (! cell.isEmpty())
-                    g.drawFittedText (text, cell.reduced (2, 0), juce::Justification::centredLeft, 1, 0.7f);
+                    g.drawFittedText (text, cell.reduced (2, 0), juce::Justification::centredLeft, 1, 1.0f);
             };
             title (tr ("Chain"), head.name);
             title (tr ("Receive"), head.receive);
@@ -1220,7 +1223,7 @@ struct RackView::Impl
                 g.setColour (col::bg4);
                 g.fillRoundedRectangle (b, theme::radius::sm);
                 g.setColour (enabled ? col::textPrimary : col::textDisabled);
-                g.drawFittedText (text, b.toNearestInt().reduced (2, 0), juce::Justification::centred, 1, 0.7f);
+                g.drawFittedText (text, b.toNearestInt().reduced (2, 0), juce::Justification::centred, 1, 1.0f);
             };
             if (r.drum && ! isReturn)
             {
@@ -1237,7 +1240,7 @@ struct RackView::Impl
                     g.setColour (col::info.withAlpha (send.on ? 0.55f : 0.2f));
                     g.fillRoundedRectangle (cell.withWidth (cell.getWidth() * std::clamp (rack::volumeValue (send.level) / rack::unityVolume, 0.0f, 1.0f)), theme::radius::sm);
                     g.setColour (send.on ? col::textPrimary : col::textDisabled);
-                    g.drawFittedText (volumeText (send.level), cell.toNearestInt(), juce::Justification::centred, 1, 0.7f);
+                    g.drawFittedText (volumeText (send.level), cell.toNearestInt(), juce::Justification::centred, 1, 1.0f);
                 }
             }
             if (! cells.vol.isEmpty())
@@ -1394,7 +1397,7 @@ struct RackView::Impl
                     g.setColour (key == selected ? ll::selectionUnfocused : chain.active ? ll::padName : ll::padName.withMultipliedBrightness (0.7f));
                     g.fillRect (nameArea);
                     g.setColour (ll::ink);
-                    g.drawFittedText (str (chain.name), nameArea.reduced (3, 0), juce::Justification::centredTop, 2, 0.75f);
+                    g.drawFittedText (str (chain.name), nameArea.reduced (3, 0), juce::Justification::centredTop, 2, 1.0f);
                     const bool lit[] { ! chain.active, previewKey == key, chain.solo };
                     const char* labels[] { "M", "\xe2\x96\xb6", "S" };
                     const juce::Colour on[] { col::warning, col::accent, col::warning };
@@ -1417,7 +1420,7 @@ struct RackView::Impl
                     g.setColour (chain.active ? tint : tint.withSaturation (0.1f).darker (0.6f));
                     g.fillRect (pad.withHeight (3).reduced (2, 0));
                     g.setColour (chain.active ? col::textPrimary : col::textDisabled);
-                    g.drawFittedText (str (chain.name), pad.withTrimmedTop (4).withTrimmedBottom (15).reduced (3, 0), juce::Justification::centred, 2, 0.75f);
+                    g.drawFittedText (str (chain.name), pad.withTrimmedTop (4).withTrimmedBottom (15).reduced (3, 0), juce::Justification::centred, 2, 1.0f);
                     // Mute (lit when the pad is muted), Play (held: the preview), Solo
                     const bool lit[] { ! chain.active, previewKey == key, chain.solo };
                     const char* labels[] { "M", "\xe2\x96\xb6", "S" };
@@ -1533,7 +1536,7 @@ struct RackView::Impl
             g.setColour (enabled ? col::ledOn : col::ledOff);
             g.fillEllipse (title.removeFromLeft (12).toFloat().withSizeKeepingCentre (9.0f, 9.0f));
             g.setColour (col::textPrimary);
-            g.drawFittedText (nodeName (n), title.withTrimmedLeft (4), juce::Justification::centredLeft, 1, 0.8f);
+            g.drawFittedText (nodeName (n), title.withTrimmedLeft (4), juce::Justification::centredLeft, 1, 1.0f);
             g.setColour (col::textSecondary);
             const auto kind = node.generator ? (node.channel.instrument == InstrumentKind::vfx ? tr ("MIDI effect") : tr ("Instrument")) : tr ("Effect");
             g.drawText (kind, card.withTrimmedTop (24).withHeight (14), juce::Justification::centred);
@@ -1751,7 +1754,7 @@ struct RackView::Impl
             const auto cell = juce::Rectangle<int> (x, head.getY(), widths[(std::size_t) k], head.getHeight());
             g.setColour (ll::text);
             g.setFont (theme::font (theme::type::small, true));
-            g.drawFittedText (titles[k], cell.reduced (4, 0).withTrimmedRight (k == 0 ? 12 : 0), juce::Justification::centredLeft, 1, 0.75f);
+            g.drawFittedText (titles[k], cell.reduced (4, 0).withTrimmedRight (k == 0 ? 12 : 0), juce::Justification::centredLeft, 1, 1.0f);
             if (k == 0) // (Live sorts by macro: its ▲, rows of whole pixels)
             {
                 g.setColour (juce::Colour (0xff5c5c5c));
@@ -1790,7 +1793,7 @@ struct RackView::Impl
                     g.setColour (low ? liveMinField : liveMaxField);
                     g.fillRect (field.reduced (1));
                     g.setColour (ll::text);
-                    g.drawFittedText (mappingValueText (mp, low ? mp.min : mp.max), field.reduced (1, 0), juce::Justification::centred, 1, 0.7f);
+                    g.drawFittedText (mappingValueText (mp, low ? mp.min : mp.max), field.reduced (1, 0), juce::Justification::centred, 1, 1.0f);
                 }
             }
         if (i == 0)
@@ -1823,9 +1826,9 @@ struct RackView::Impl
                 if (row.getBottom() > mapList.getBottom())
                     return;
                 g.setColour (col::textPrimary);
-                g.drawFittedText (macroName (m), row.removeFromLeft (widths[0]), juce::Justification::centredLeft, 1, 0.8f);
-                g.drawFittedText (mappingPath (x), row.removeFromLeft (widths[1]), juce::Justification::centredLeft, 1, 0.8f);
-                g.drawFittedText (mappingName (x), row.removeFromLeft (widths[2]), juce::Justification::centredLeft, 1, 0.8f);
+                g.drawFittedText (macroName (m), row.removeFromLeft (widths[0]), juce::Justification::centredLeft, 1, 1.0f);
+                g.drawFittedText (mappingPath (x), row.removeFromLeft (widths[1]), juce::Justification::centredLeft, 1, 1.0f);
+                g.drawFittedText (mappingName (x), row.removeFromLeft (widths[2]), juce::Justification::centredLeft, 1, 1.0f);
                 for (const auto v : { x.min, x.max })
                 {
                     auto cell = row.removeFromLeft (widths[3]).reduced (1, 1).toFloat();
@@ -2312,7 +2315,7 @@ struct RackView::Impl
         const auto* r = rack();
         if (r == nullptr || drag == Drag::none)
             return;
-        const auto dy = (float) (dragStart.y - e.getPosition().y) * (e.mods.isCtrlDown() ? 0.1f : 1.0f);
+        const auto dy = (float) (dragStart.y - e.getPosition().y) * (flmods::ctrl (e.mods) ? 0.1f : 1.0f);
         switch (drag)
         {
             case Drag::volume:
@@ -3239,6 +3242,15 @@ struct RackView::Impl
             return n;
         };
         menu.addItem (tr ("Synth"), [this, key, generator] { addPadDevice (key, tr ("Synth"), generator (InstrumentKind::synth, tr ("Synth"))); });
+        // round 190sy (Discord 10.net: "I can add them to the Drum Rack via drag and drop, but not in the Drum Rack menu"):
+        // LYNX's drum synths, in the Channel rack's order (Kick, Snare, Hat, Clap)
+        juce::PopupMenu drums;
+        for (const auto kind : { InstrumentKind::kick, InstrumentKind::snare, InstrumentKind::hat, InstrumentKind::clap })
+        {
+            const auto name = tr (lynxdrums::drumName (kind));
+            drums.addItem (name, [this, key, generator, kind, name] { addPadDevice (key, name, generator (kind, name)); });
+        }
+        menu.addSubMenu (tr ("Drums"), drums);
         menu.addItem (tr ("Instrument Rack"), [this, key, generator] {
             auto n = generator (InstrumentKind::patcher, tr ("Instrument Rack"));
             n.channel.patcher = rack::makeRack (RackDoc::Kind::instrument);
@@ -3320,7 +3332,7 @@ struct RackView::Impl
 
     void chooseSample (int key)
     {
-        chooser = lynx::ui::makeFileChooser (tr ("Load sample..."), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser = lynx::ui::makeFileChooser (tr ("Load sample..."), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.m4a;*.aac");
         juce::Component::SafePointer<RackView> safe (&owner);
         lynx::ui::launchChooser (chooser, juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe, key] (const juce::FileChooser& fc) {
             if (safe != nullptr && fc.getResult().existsAsFile())
@@ -3854,6 +3866,13 @@ RackLocator channelLocator (int channel)
 
 juce::String channelKey (int channel) { return "rack-ch-" + juce::String (channel); }
 
+// round 190sy: racks dock like the other plugin windows (LYNX_RACKS_DOCK=0 keeps the old floating window, A/B)
+bool racksDock()
+{
+    static const bool on = juce::SystemStats::getEnvironmentVariable ("LYNX_RACKS_DOCK", "1") != "0";
+    return on;
+}
+
 void open (std::unique_ptr<RackView> view, const juce::String& title, const juce::String& key)
 {
     const auto w = std::max (420, view->preferredWidth (210));
@@ -3867,6 +3886,12 @@ void open (std::unique_ptr<RackView> view, const juce::String& title, const juce
             if (safe != nullptr)
                 safe->setSize (std::max (420, raw->preferredWidth (raw->getHeight())), safe->getHeight());
         };
+        // Round 190sy (Discord 10.net, "drum rack and instrument rack open in extra window (kind of detached)"): a rack is
+        // a generator's or an insert's plugin window, so it docks in the workspace as FL's plugin windows and LYNX's
+        // other editors do (round 190ev), instead of a window of its own above the main window. FL's "Detach all new
+        // plugins", LYNX_DOCKED_PLUGINS=0 or a floating panel it was opened from keep it a floating window.
+        if (racksDock())
+            dockOrKeepAbove (*window);
     }
 }
 } // namespace

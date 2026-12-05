@@ -2,6 +2,9 @@
 #include "core/GrossBeat.h"
 #include "core/StepSlide.h"
 #include "core/Sections.h"
+#include "core/BassDrum.h"
+#include "core/Kepler.h"
+#include "core/Morphine.h"
 #include "core/ChordLaneOps.h"
 #include "core/ClipEnvelope.h"
 #include "core/FlCurve.h"
@@ -18,6 +21,7 @@
 #include "core/ProjectContents.h"
 #include "core/Fpc.h"
 #include "core/SamplerPage.h"
+#include "core/SlicexInstrument.h"
 
 #include <algorithm>
 #include <cctype>
@@ -274,6 +278,10 @@ std::int32_t rawValue (const AutomationTarget& t, float v, const Song* song = nu
         return song != nullptr && t.index >= 0 && t.index < (int) song->channels.size()
                    ? iround (channelPitchSemitones (song->channels[(std::size_t) t.index], v) * 100.0)
                    : 0;
+    // Slicex's masters (round 190ti): the stored integer FL's host makes of the value
+    if (t.kind == AutomationTargetKind::channelParam && song != nullptr && t.index >= 0 && t.index < (int) song->channels.size()
+        && song->channels[(std::size_t) t.index].instrument == InstrumentKind::slicex && slicex::automatable (t.param))
+        return slicex::rawFromValue (t.param, v);
     // Gross Beat's own raw ranges (round 190re; v is FL's normalised value: the scratch dial's turned round)
     if (t.kind == AutomationTargetKind::effectParam && song != nullptr && t.param >= 0 && t.param < grossbeat::paramCount
         && t.index >= 0 && t.index < (int) song->mixer.size() && t.slot >= 0 && t.slot < (int) song->mixer[(std::size_t) t.index].effects.size()
@@ -510,7 +518,7 @@ RenderPlan planRenders (const Song& song, const Options& options)
         const auto t = *it;
         const auto& track = song.mixer[(std::size_t) t];
         const auto lynxOnly = std::any_of (track.effects.begin(), track.effects.end(),
-                                           [&] (const EffectSlot& s) { return song.slotActive (s) && ! effectExportable (s, options); });
+                                           [&] (const EffectSlot& s) { return song.slotActive (track, s) && ! effectExportable (s, options); });
         if (! lynxOnly)
             continue;
         // an insert heard only through inserts already bounced is in their audio
@@ -645,7 +653,7 @@ int applyInsertRender (Song& song, int track, const std::string& wav, std::int64
     for (int s = 0; s < (int) effects.size(); ++s)
     {
         auto& fx = effects[(std::size_t) s];
-        if (! song.slotActive (fx) || effectExportable (fx, options))
+        if (! song.slotActive (song.mixer[(std::size_t) track], fx) || effectExportable (fx, options))
             continue;
         names.push_back (effectInfo (fx.kind).name);
         fx.enabled = false;
@@ -1155,7 +1163,7 @@ struct Converter
         {
             c.type = flp::ChannelType::instrument;
             c.pluginName = name;
-            c.pluginState = originMatches (def) && ! def.flOrigin.state.empty() ? def.flOrigin.state : def.pluginState;
+            c.pluginState = originMatches (def) && ! def.flOrigin.state.empty() ? def.flOrigin.state : def.pluginState.vec();
             // a dancer edited in LYNX keeps LYNX's text state: FL gets its own bytes (the sprite sheet's file included)
             if (def.instrument == InstrumentKind::fruitydance)
                 if (const auto dancer = dance::fromState (c.pluginState))
@@ -1165,6 +1173,15 @@ struct Converter
             if (def.instrument == InstrumentKind::fpc) // the kit as FPC's state (core/Fpc.h: FL's own bytes when nothing was edited)
                 if (const auto kit = fpc::read (c.pluginState))
                     c.pluginState = fpc::write (*kit);
+            if (def.instrument == InstrumentKind::keplerExo && ! keplerExoInFlWrapper (c.pluginState))
+            {
+                c.pluginState.clear(); // (FL's own default: the plugin crashes on a state that is not in its wrapper)
+                report.notes.push_back (channelLabel (def, index) + ": its settings are not in FL's layout, so FL starts Kepler Exo on its default sound");
+            }
+            // LYNX's own noises (round 190rh): FL has none of that name and would ask for a missing file
+            if ((def.instrument == InstrumentKind::bassdrum && bassDrumTakeOutOwnNoise (c.pluginState))
+                || (def.instrument == InstrumentKind::morphine && morphineTakeOutOwnNoise (c.pluginState)))
+                report.notes.push_back (channelLabel (def, index) + ": its noise is LYNX SHARE's own and does not go to FL (the rest of the sound does)");
             const auto* g = generatorFor (def.instrument);
             if ((g != nullptr && g->channelSample) || samplerLike (def.instrument))
                 c.samplePath = path (def.samplePath);
@@ -1286,6 +1303,13 @@ struct Converter
                 if (t.param == channelPitchParam && t.index >= 0 && t.index < (int) song.channels.size()) // (round 190py: PITCH)
                 {
                     id.raw = ((std::uint32_t) t.index << 16) | 4u;
+                    return id;
+                }
+                // round 190ti: Slicex's masters, FL's own parameter numbers (slicex::automatable)
+                if (t.index >= 0 && t.index < (int) song.channels.size() && song.channels[(std::size_t) t.index].instrument == InstrumentKind::slicex
+                    && slicex::automatable (t.param) && out.channels[(std::size_t) t.index].pluginName == "Slicex")
+                {
+                    id.raw = ((std::uint32_t) t.index << 16) | (std::uint32_t) (flp::ControlId::pluginParamBase + t.param);
                     return id;
                 }
                 if (t.index < 0 || t.index >= (int) song.channels.size() || song.channels[(std::size_t) t.index].instrument != InstrumentKind::plugin
@@ -1432,7 +1456,7 @@ struct Converter
             p.name = src.name;
             if (src.colour != 0)
                 p.colour = rgb (src.colour);
-            p.fixedLength = src.lengthTicks > 0 ? ticks (src.lengthTicks) : 0;
+            p.fixedLength = src.setLength() > 0 ? ticks (src.setLength()) : 0; // (round 190uf: a draft length with notes is automatic)
             p.loopOn = src.loopOn;
             p.loopMode = (int) src.loopMode;
             for (const auto& l : src.channelLoops)
@@ -1827,7 +1851,7 @@ struct Converter
         {
             const auto current = i == song.currentArrangement;
             const auto& arrangement = song.arrangements[(std::size_t) i];
-            const auto& clips = current ? song.playlist : arrangement.clips;
+            const auto& clips = current ? song.playlist.vec() : arrangement.clips.vec();
             flp::Arrangement a;
             a.index = i;
             a.name = arrangement.name;
@@ -1875,7 +1899,13 @@ struct Converter
                 item.kind = flp::PlaylistItem::Kind::pattern;
                 item.index = clip.pattern + 1;
                 item.gain = 0.0f;
-                if (clip.offset > 0)
+                item.ghostsHidden = clip.ghostsHidden; // (round 190tc: FL's "Show ghost notes" off)
+                // FL reads a pattern clip without a section (start / end −1) as its pattern's own length, whatever the
+                // item's length says (FL 2026 /R, round 190uf: a 4-bar clip of a 1-bar pattern written so rendered 1 bar,
+                // a 1-bar clip of a 2-bar pattern 2 bars); FL saves a resized clip with its section. So only a clip at its
+                // pattern's automatic length, from its start, goes without one.
+                if (const auto& p = song.patterns[(std::size_t) clip.pattern];
+                    clip.offset > 0 || p.setLength() > 0 || clip.length != p.effectiveLength (song.meter()))
                 {
                     item.patternStartTick = (std::int32_t) ticks (clip.offset);
                     item.patternEndTick = (std::int32_t) ticks (clip.offset + clip.length);
@@ -1979,7 +2009,7 @@ struct Converter
             m.colour = track.colour != 0 ? rgb (track.colour) : 0;
             m.colourSet = track.colour != 0 ? 1 : 0;
             m.icon = track.icon;
-            m.flags = 0x04u | (track.muted ? 0u : 0x08u) | (track.invertPhase ? 0x01u : 0u) | (track.swapChannels ? 0x02u : 0u)
+            m.flags = (track.effectsOn ? 0x04u : 0u) | (track.muted ? 0u : 0x08u) | (track.invertPhase ? 0x01u : 0u) | (track.swapChannels ? 0x02u : 0u)
                       | (t > 0 && track.solo ? 0x1000u : 0u) | (t > 0 && track.separator ? 0x400u : 0u)
                       | (track.compensateMasterLatency ? 0u : 0x4000u)
                       | ((std::uint32_t) (t == 0 ? 0 : track.dock == MixerDock::left ? 0 : track.dock == MixerDock::right ? 2 : 1) << 6);
@@ -2128,6 +2158,7 @@ struct Converter
                     slot.wrapperFlags |= flTrialSavedFlag;
                     report.notes.push_back (trialNote (label.substr (0, label.size() - 2), slot.plugin));
                 }
+                slot.name = fx.title; // (round 190tc: the slot's own name, FL's 0xCB)
                 slotMap[{ t, s }] = row;
                 slotPlugin[{ t, s }] = slot.plugin;
                 control (row, 0x1F00, fx.enabled ? 1 : 0);

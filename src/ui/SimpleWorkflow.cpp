@@ -167,10 +167,10 @@ public:
         text = text.withSizeKeepingCentre (text.getWidth(), juce::jmin (text.getHeight(), 20 + (int) std::ceil ((float) lines * helpFont.getHeight())));
         g.setColour (theme::colour::textPrimary);
         g.setFont (theme::font (theme::type::title, true));
-        g.drawFittedText (name, text.removeFromTop (20), juce::Justification::centredLeft, 1, 0.85f);
+        g.drawFittedText (name, text.removeFromTop (20), juce::Justification::centredLeft, 1, 1.0f);
         g.setColour (theme::colour::textSecondary);
         g.setFont (helpFont);
-        g.drawFittedText (help, text, juce::Justification::topLeft, lines, 0.85f);
+        g.drawFittedText (help, text, juce::Justification::topLeft, lines, 1.0f);
     }
 
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -519,13 +519,13 @@ private:
             g.setFont (theme::font (theme::type::body, true));
             if (tempo.isEmpty())
             {
-                g.drawFittedText (getName(), text, juce::Justification::centredLeft, 1, 0.85f);
+                g.drawFittedText (getName(), text, juce::Justification::centredLeft, 1, 1.0f);
                 return;
             }
-            g.drawFittedText (getName(), text.removeFromTop (text.getHeight() / 2 + 1), juce::Justification::bottomLeft, 1, 0.85f);
+            g.drawFittedText (getName(), text.removeFromTop (text.getHeight() / 2 + 1), juce::Justification::bottomLeft, 1, 1.0f);
             g.setColour (theme::colour::textSecondary);
             g.setFont (theme::font (theme::type::small));
-            g.drawFittedText (tempo, text, juce::Justification::topLeft, 1, 0.9f);
+            g.drawFittedText (tempo, text, juce::Justification::topLeft, 1, 1.0f);
         }
 
     private:
@@ -617,7 +617,7 @@ SimpleWorkflow::SimpleWorkflow (AudioEngine& e, Host h) : engine (e), host (std:
     tunerButton->onClick = [this] { toggleTuner(); };
     // round 190ch: the project's Lyrics / Notes panel, docked beside the timeline
     auto lyrics = std::make_unique<juce::TextButton> (tr ("Lyrics"));
-    lyrics->setTooltip (tr ("Lyrics and notes of this project"));
+    lyrics->setTooltip (tr ("Lyrics of this project") + "\n" + tr ("The same text as Notes › Project and Project info › Comments.")); // (round 190tj)
     lyrics->setComponentID ("simple.lyrics");
     lyrics->onClick = [this] {
         if (host.toggleLyrics)
@@ -1202,6 +1202,7 @@ bool SimpleWorkflow::addPads()
     q.kit = simplepads::emptyKit();
     Pattern pattern;
     pattern.lengthTicks = (std::int64_t) 4 * engine.getSong().barTicks(); // (bars of the song's meter, round 190fg)
+    pattern.draftLength = true; // (round 190uf: bars to record into; once played, the notes' length)
     q.pattern = std::move (pattern);
     if (! add (std::move (q)))
         return false;
@@ -1261,6 +1262,24 @@ void SimpleWorkflow::chooseInstrument (juce::Component& tile)
         },
         [this] { chooseSample(); }, nullptr, chooser.get());
     quickpick::showMenu (menu, juce::PopupMenu::Options().withTargetComponent (&tile), {});
+}
+
+void SimpleWorkflow::addTrackMenuItems (juce::PopupMenu& menu)
+{
+    menu.addItem (tr ("Add track..."), [this] { showChooser(); });
+    menu.addSeparator();
+    quickpick::addGeneratorMenu (
+        menu, engine,
+        [this] (ChannelDef c) {
+            simpletracks::Request q;
+            q.kind = c.instrument == InstrumentKind::sampler ? Kind::sampler : Kind::instrument;
+            q.name = trackNameFor (q.kind);
+            q.channel = std::move (c);
+            q.emptyBars = 4; // (the chooser's: a pattern to write into, round 190ds)
+            if (add (std::move (q)))
+                showKeysForNewTrack();
+        },
+        [this] { chooseSample(); }, nullptr, nullptr);
 }
 
 void SimpleWorkflow::chooseSample()

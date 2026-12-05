@@ -3,6 +3,7 @@
 #include "engine/RemoteJsonPatch.h"
 #include "engine/RemoteError.h"
 #include "core/SessionIds.h"
+#include "core/NativeData.h"
 #include "core/Sha256.h"
 #include "core/BassDrum.h"
 #include "core/FlExtraFx.h"
@@ -59,6 +60,7 @@ const DocumentFields& editableDocumentFields (DocumentShape shape)
         add (S::root, "beatUnit masterLook muteRunsEffects patternClipTakeover mutedInsertsSkip pluginLevels keyboardChords midiGenerate "
              "playlistTracksFolded loopOff tempoView");
         add (S::root, "playlistTracksHidden"); // (round 190op, P4: hidden Playlist tracks)
+        add (S::root, "playlistTracksPinned"); // (round 190so, issue #293: pinned Playlist tracks)
         add (S::root, "trackRange automationWriteMode"); // (round 190pa: P14 range on chosen tracks, P21 automation write mode)
         // rollup 0.1.28: the fields merged after round 190ha's base — 190gw's default row height, 190gz's link switch
         // (editable), 190gx's Beats-law mark (what the file was saved by) and 190gw's automation target links (read-only:
@@ -73,6 +75,10 @@ const DocumentFields& editableDocumentFields (DocumentShape shape)
         add (S::mixer, "cue current");
         add (S::pattern, "trackClip heldNotes markerKeys");
         add (S::arrangement, "sections chords");
+        // round 190tj (issue #358): the Notes window's texts, plain text by index (core/ItemNotes.h)
+        add (S::root, "playlistTrackNotes playlistClipNotes");
+        add (S::mixer, "notes");
+        add (S::arrangement, "markerNotes playlistClipNotes");
         add (S::channel, "followChords");
         add (S::channel, "ara polyEdit", S::readOnly);
         add (S::effect, "displayView");
@@ -147,6 +153,7 @@ const DocumentFields& editableDocumentFields (DocumentShape shape)
              "compensateMaster icon output outputMode eq eqBypassed sends lostSends preSends chainBlend chainPreset slotRows "
              "liveReturn returnPre returnSendsOn crossfade smartControls"); // (smartControls: 190ke, rollup step 6)
         add (S::mixer, "deactivated"); // (round 190op, P4)
+        add (S::mixer, "effectsOn"); // (round 190to: FL's per-insert effects switch)
         add (S::mixer, "effects", S::effect, true);
         add (S::mixer, "standIns", S::standIn, true);
         add (S::effect, "kind on params sendSpan mix smartDisable row sidechain sidechain2 sendTransient sendSustain state sample preset abOther abB "
@@ -358,9 +365,9 @@ template <class Item> void identities (const std::vector<Item>& before, const st
 }
 void identityAndLocks (const Song& before, Song& after)
 {
-    identities (before.channels, after.channels);
+    identities (before.channels.vec(), after.channels.vec());
     identities (before.patterns, after.patterns);
-    identities (before.automations, after.automations);
+    identities (before.automations.vec(), after.automations.vec());
     identities (before.arrangements, after.arrangements);
     std::vector<Clip> oldClips, newClips;
     auto collect = [] (const Song& song, std::vector<Clip>& clips) {
@@ -396,7 +403,7 @@ struct IoReferences
 IoReferences ioReferences (const Song& song)
 {
     IoReferences result;
-    const auto path = [&] (const std::string& value) { if (! value.empty()) result.assets.insert (value); };
+    const auto path = [&] (const std::string& value) { if (! value.empty() && ! nativedata::isOwn (value)) result.assets.insert (value); }; // (LYNX's own data sets are no files)
     const auto nativeResource = [&] (const char* role, const std::string& value) {
         if (! value.empty()) result.nativeResources.insert ({ role, value });
     };

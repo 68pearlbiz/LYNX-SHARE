@@ -99,7 +99,7 @@ struct Page
     Look look() const { return live ? liveLook() : lynxLook(); }
     const ChannelDef* def() const
     {
-        const auto* c = locate ? locate (const_cast<Song&> (engine.getSong())) : nullptr;
+        const auto* c = locate ? cowRead ([&] { return locate (const_cast<Song&> (engine.getSong())); }) : nullptr;
         return c != nullptr && c->instrument == InstrumentKind::helix ? c : nullptr;
     }
     double value (int index) const
@@ -143,7 +143,7 @@ struct Page
     const w::HelixUserData& userData() const
     {
         const auto* c = def();
-        const auto& bytes = c != nullptr ? c->pluginState : cache->bytes;
+        const auto& bytes = c != nullptr ? c->pluginState.vec() : cache->bytes;
         if (c != nullptr && bytes != cache->bytes)
         {
             cache->bytes = bytes;
@@ -202,7 +202,7 @@ void caption (juce::Graphics& g, const Look& l, juce::Rectangle<int> r, const ju
 {
     g.setColour (l.text);
     g.setFont (theme::font (10.5f));
-    g.drawFittedText (text, r, j, 1, 0.7f);
+    g.drawFittedText (text, r, j, 1, 1.0f);
 }
 
 // --- one parameter's control: a knob, a value box or a slider ---------------------------------------------------------
@@ -260,7 +260,7 @@ public:
             g.fillRect (r.reduced (0, 1));
             g.setColour (l.accent);
             g.setFont (theme::font (10.5f));
-            g.drawFittedText (text, r, juce::Justification::centred, 1, 0.7f);
+            g.drawFittedText (text, r, juce::Justification::centred, 1, 1.0f);
             return;
         }
         if (kind == Kind::vslider)
@@ -283,7 +283,7 @@ public:
             theme::livelook::drawKnob (g, r.toFloat().withSizeKeepingCentre (s, s), (float) position(), (float) spec().defaultValue);
             g.setColour (l.accent);
             g.setFont (theme::font (9.5f));
-            g.drawFittedText (text, valueRow, juce::Justification::centred, 1, 0.7f);
+            g.drawFittedText (text, valueRow, juce::Justification::centred, 1, 1.0f);
             return;
         }
         // knob: caption above, an arc ring with the value arc, the value below
@@ -325,7 +325,7 @@ public:
         g.drawLine ({ c.getPointOnCircumference (size * 0.15f, a1), tip }, 1.6f);
         g.setColour (l.text);
         g.setFont (theme::font (10.0f));
-        g.drawFittedText (text, valueRow, juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText (text, valueRow, juce::Justification::centred, 1, 1.0f);
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -444,7 +444,7 @@ public:
         }
         g.setColour (l.accent);
         g.setFont (theme::font (10.5f));
-        g.drawFittedText (text() + juce::String::fromUTF8 (" \xe2\x96\xbe"), r.reduced (3, 0), juce::Justification::centredLeft, 1, 0.7f);
+        g.drawFittedText (text() + juce::String::fromUTF8 (" \xe2\x96\xbe"), r.reduced (3, 0), juce::Justification::centredLeft, 1, 1.0f);
     }
     void mouseDown (const juce::MouseEvent&) override
     {
@@ -479,7 +479,7 @@ public:
             theme::livelook::drawPower (g, { 1.0f, ((float) getHeight() - h) * 0.5f, h, h }, on);
             g.setColour (on ? l.text : l.dim);
             g.setFont (theme::font (10.0f));
-            g.drawFittedText (text, getLocalBounds().withTrimmedLeft ((int) h + 5), juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText (text, getLocalBounds().withTrimmedLeft ((int) h + 5), juce::Justification::centredLeft, 1, 1.0f);
             return;
         }
         if (text.isEmpty()) // an on / off square (Live: lit in the accent colour when on)
@@ -497,14 +497,14 @@ public:
             g.fillRect (getLocalBounds().reduced (1));
             g.setColour (on ? l.dark : l.text);
             g.setFont (theme::font (10.5f));
-            g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1, 0.7f);
+            g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1, 1.0f);
             return;
         }
         g.setColour (on ? l.line : isMouseOver() ? l.bg.brighter (0.08f) : l.bg);
         g.fillRect (getLocalBounds().reduced (1));
         g.setColour (on ? l.accent : l.text);
         g.setFont (theme::font (10.5f));
-        g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1, 0.7f);
+        g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1, 1.0f);
     }
     void mouseDown (const juce::MouseEvent&) override
     {
@@ -1085,7 +1085,7 @@ public:
         {
             const auto r = cell (0, c).withY (0).withHeight (header);
             g.setColour (l.accent2);
-            g.drawFittedText (columnName (cols[(std::size_t) c]), r, juce::Justification::centred, 1, 0.7f);
+            g.drawFittedText (columnName (cols[(std::size_t) c]), r, juce::Justification::centred, 1, 1.0f);
             g.fillRect (r.getX() + 2, header - 2, r.getWidth() - 4, 1);
         }
         const auto rs = rows();
@@ -1097,7 +1097,7 @@ public:
             g.setColour (l.bg);
             g.fillRect (2, y + 1, nameWidth - 4, rowHeight - 2);
             g.setColour (l.text);
-            g.drawFittedText (rowName (t), juce::Rectangle<int> (6, y, nameWidth - 8, rowHeight), juce::Justification::centredLeft, 1, 0.7f);
+            g.drawFittedText (rowName (t), juce::Rectangle<int> (6, y, nameWidth - 8, rowHeight), juce::Justification::centredLeft, 1, 1.0f);
             for (int c = 0; c < (int) cols.size(); ++c)
             {
                 const auto r = cell (i, c).reduced (1);
@@ -1107,7 +1107,7 @@ public:
                 if (a != 0.0)
                 {
                     g.setColour (l.accent);
-                    g.drawFittedText (cellText (t, a), r.withTrimmedBottom (3), juce::Justification::centred, 1, 0.7f);
+                    g.drawFittedText (cellText (t, a), r.withTrimmedBottom (3), juce::Justification::centred, 1, 1.0f);
                     const auto bw = (int) std::lround (std::min (1.0, std::abs (a)) * (r.getWidth() / 2 - 2));
                     g.fillRect (a > 0 ? r.getCentreX() : r.getCentreX() - bw, r.getBottom() - 3, bw, 2);
                 }
@@ -1756,7 +1756,7 @@ public:
         unisonStack->setTooltip (tr ("Stack: unison voices an octave or a fifth apart"));
         for (int k = 0; k < 2; ++k)
             filterType[(std::size_t) k] = menu (Menu::of (page, [X, k] { return X (w::ext::filterType + k); }));
-        for (int j = 0; j < w::macroCount; ++j)
+        for (int j = 0; j < w::plusMacroCount; ++j) // (macros 1…4; 5…8 are Helix+ 2's row below: macros2, issue #396)
         {
             macros[(std::size_t) j] = knob (X (w::ext::macro + j), juce::String (j + 1));
             macroHandle[(std::size_t) j] = tab ("M" + juce::String (j + 1), [] { return false; }, [] {});
@@ -1994,14 +1994,14 @@ public:
         const auto s0 = sections[11];
         const auto& data = page.userData();
         g.setColour (data.sample.frames() > 0 ? l.text : l.dim);
-        g.drawFittedText (data.sample.frames() > 0 ? u8 (data.sampleName) : tr ("No sample: drop an audio file here"), sampleName, juce::Justification::centredLeft, 1, 0.8f);
+        g.drawFittedText (data.sample.frames() > 0 ? u8 (data.sampleName) : tr ("No sample: drop an audio file here"), sampleName, juce::Justification::centredLeft, 1, 1.0f);
         // (190mt) the granular and spectral sections say what they play: the channel's sample, its partials
         g.setColour (l.dim);
         const auto spectralNote = data.sample.frames() <= 0 ? tr ("No sample")
                                   : data.spectral.empty() ? tr ("Partials made when switched on")
                                                           : tr ("{0} partials", { juce::String (data.spectral.partials) });
-        g.drawFittedText (data.sample.frames() > 0 ? u8 (data.sampleName) : tr ("No sample"), grainName, juce::Justification::centredRight, 1, 0.7f);
-        g.drawFittedText (spectralNote, specName, juce::Justification::centredRight, 1, 0.7f);
+        g.drawFittedText (data.sample.frames() > 0 ? u8 (data.sampleName) : tr ("No sample"), grainName, juce::Justification::centredRight, 1, 1.0f);
+        g.drawFittedText (spectralNote, specName, juce::Justification::centredRight, 1, 1.0f);
         const auto t0 = sections[12];
         for (int k = 0; k < w::oscCount; ++k)
         {
@@ -2011,7 +2011,7 @@ public:
             const auto& t = data.tables[(std::size_t) k];
             g.setColour (t.empty() ? l.dim : l.text);
             g.drawFittedText (t.empty() ? juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x94")) : u8 (t.name), juce::Rectangle<int> (t0.getX() + 140, y, t0.getWidth() - 144, 16),
-                              juce::Justification::centredLeft, 1, 0.7f);
+                              juce::Justification::centredLeft, 1, 1.0f);
         }
     }
 
@@ -2057,7 +2057,7 @@ public:
             filterType[(std::size_t) k]->setBounds (f0.getX() + 16, f0.getY() + 20 + k * 22, f0.getWidth() - 22, 16);
         // macros: knob + handle
         const auto m0 = sections[4];
-        for (int j = 0; j < w::macroCount; ++j)
+        for (int j = 0; j < (int) macros.size(); ++j)
         {
             macros[(std::size_t) j]->setBounds (m0.getX() + 4 + j * 58, m0.getY() + 16, 38, 54);
             macroHandle[(std::size_t) j]->setBounds (m0.getX() + 42 + j * 58, m0.getY() + 34, 14, 16);
@@ -2246,8 +2246,13 @@ private:
     std::array<juce::Rectangle<int>, 23> sections {};
     std::array<Menu*, 2> warpMenu {}, filterType {};
     std::array<Ctl*, 2> warpAmt {};
-    std::array<Ctl*, 4> macros {};
-    std::array<Tab*, 4> macroHandle {};
+    // Helix+'s macros 1…4 (ext::macro + j, section 4); Helix+ 2's macros 5…8 are macros2 / macroHandle2 (section 13). Issue
+    // #396 (round 190uy): since 190ml made macroCount 8, the loops that fill and lay these out ran to 8 and wrote past both
+    // arrays (and bound knobs "5"…"8" to ext::macro + 4…7, which are the drawn-LFO and distortion values)
+    std::array<Ctl*, w::plusMacroCount> macros {};
+    std::array<Tab*, w::plusMacroCount> macroHandle {};
+    static_assert (w::plusMacroCount == 4 && w::ext::macro + w::plusMacroCount == w::ext::lfoDraw && w::plusMacroCount <= w::macroCount,
+                   "Helix+'s macro block: ext::macro … + 3, the rest are Helix+ 2's (macros2)");
     std::array<Tab*, 2> lfoDraw {};
     std::array<Tab*, 4> fxOn {};
     std::vector<Ctl*> fxKnobs;
@@ -2395,10 +2400,10 @@ public:
         g.drawText (tr ("Formula"), side.getX() + 8, side.getY() + 4, 200, 16, juce::Justification::centredLeft, false);
         g.drawFittedText (tr ("x: -1...1 over the cycle, p: 0...1, t: the frame 0...1, f: 0...63. "
                               "+ - * / % ^, < > == ? :, sin cos tan exp log sqrt abs min max clamp mix floor frac pow saw square tri rand"),
-                          juce::Rectangle<int> (side.getX() + 8, formula.getBottom() + 30, side.getWidth() - 16, 44), juce::Justification::topLeft, 4, 0.8f);
+                          juce::Rectangle<int> (side.getX() + 8, formula.getBottom() + 30, side.getWidth() - 16, 44), juce::Justification::topLeft, 4, 1.0f);
         g.drawText (tr ("Import audio"), side.getX() + 8, slicing.getY() - 18, 200, 16, juce::Justification::centredLeft, false);
         g.setColour (error.isNotEmpty() ? l.accent : l.text);
-        g.drawFittedText (error.isNotEmpty() ? error : note, juce::Rectangle<int> (12, getHeight() - 22, getWidth() - 24, 18), juce::Justification::centredLeft, 1, 0.8f);
+        g.drawFittedText (error.isNotEmpty() ? error : note, juce::Rectangle<int> (12, getHeight() - 22, getWidth() - 24, 18), juce::Justification::centredLeft, 1, 1.0f);
     }
 
     void resized() override

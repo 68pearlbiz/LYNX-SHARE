@@ -53,6 +53,7 @@
 #include "core/PoiZone.h"
 #include "core/BassDrum.h"
 #include "core/FruitKick.h"
+#include "core/LynxDrums.h"
 #include "core/Toxic.h"
 #include "core/ThreeOsc.h"
 #include "core/PhysicalModels.h"
@@ -168,22 +169,52 @@ void voicePan (float pan, float& left, float& right) noexcept;
 class DrumInstrument final : public Instrument
 {
 public:
-    explicit DrumInstrument (InstrumentKind k) : kind (k) {}
+    // Round 190sy: the numbers below were constants until the drums got an editor; they are the channel's values now
+    // (core/LynxDrums.h), and their defaults are the old constants, converted exactly (bit-identical renders)
+    explicit DrumInstrument (InstrumentKind k) : kind (k)
+    {
+        for (int i = 0; i < lynxdrums::paramCount; ++i)
+            values[(std::size_t) i].store (lynxdrums::defaultValue (k, i));
+    }
 
     void prepare (double sr) noexcept override
     {
         sampleRate = sr;
-        const double decaySeconds = kind == InstrumentKind::kick    ? 0.45
-                                    : kind == InstrumentKind::snare ? 0.22
-                                    : kind == InstrumentKind::clap  ? 0.30
-                                                                    : 0.06; // hat
-        decay = decayCoefficient (decaySeconds, sr);
-        pitchDecay = decayCoefficient (kind == InstrumentKind::kick ? 0.08 : 0.03, sr);
+        taken = 0; // (the coefficients follow the new rate)
+        take();
         allNotesOff();
+    }
+
+    // UI thread: the channel's values; the audio thread takes them at its next call
+    void configure (const ChannelDef& channel, double) noexcept override
+    {
+        bool changed = false;
+        for (int i = 0; i < lynxdrums::paramCount; ++i)
+        {
+            const auto d = lynxdrums::defaultValue (kind, i);
+            if (! std::isfinite (d))
+                continue;
+            const auto v = lynxdrums::value (channel, i);
+            if (values[(std::size_t) i].exchange (v) != v)
+                changed = true;
+        }
+        if (changed)
+            version.fetch_add (1);
+    }
+
+    // automation and links (AutomationTargetKind::channelParam with the parameter's index), 0…1 over its range
+    void setParameter (int index, float value01) noexcept override
+    {
+        const auto* p = findEngineParam (lynxdrums::params (kind), index);
+        if (p == nullptr || ! std::isfinite (value01))
+            return;
+        values[(std::size_t) index].store (p->raw (value01));
+        version.fetch_add (1);
     }
 
     void noteOn (int, float velocity) noexcept override
     {
+        take();
         // Steals the oldest voice if all are busy.
         DrumVoice* target = &voices[0];
 
@@ -229,6 +260,8 @@ public:
 
     void render (float* left, float* right, int n, float gl, float gr) noexcept override
     {
+        take();
+        const auto level = settings.level;
         for (auto& v : voices)
         {
             if (! v.active)
@@ -236,7 +269,7 @@ public:
 
             for (int i = 0; i < n; ++i)
             {
-                const auto s = nextSample (v) * v.velocity;
+                const auto s = nextSample (v) * v.velocity * level; // (Level 100 % = × 1: exact)
                 left[i] += s * gl * v.panL;
                 right[i] += s * gr * v.panR;
             }
@@ -260,7 +293,7 @@ private:
         {
             case InstrumentKind::kick:
             {
-                const auto hz = (45.0 + 110.0 * v.pitchEnv) * v.pitchRatio; // sweep 155 → 45 Hz
+                const auto hz = (settings.minHz + sweepHz * v.pitchEnv) * v.pitchRatio; // sweep Max → Min (155 → 45 Hz)
                 v.phase += twoPi * hz / sampleRate;
                 out = (float) std::sin (v.phase) * v.level;
                 break;
@@ -268,11 +301,11 @@ private:
 
             case InstrumentKind::snare:
             {
-                const auto hz = (180.0 + 60.0 * v.pitchEnv) * v.pitchRatio;
+                const auto hz = (settings.minHz + sweepHz * v.pitchEnv) * v.pitchRatio; // (240 → 180 Hz)
                 v.phase += twoPi * hz / sampleRate;
                 const auto tone = (float) std::sin (v.phase) * (float) v.pitchEnv;
                 const auto noise = highPass (v, noiseGen.next());
-                out = (0.5f * tone + 0.7f * noise) * v.level;
+                out = (settings.body * tone + settings.snap * noise) * v.level; // (Body 50 %, Snap 70 %)
                 break;
             }
 
@@ -282,9 +315,9 @@ private:
 
             case InstrumentKind::clap:
             {
-                // Three short snaps followed by a tail: mimics several hands.
+                // A few short snaps (Snaps, Spread ms apart; 3 × 10 ms) followed by a tail: mimics several hands.
                 const auto ms = v.age * 1000.0 / sampleRate;
-                const auto burst = ms < 30.0 ? (float) std::exp (-std::fmod (ms, 10.0) / 2.0) : 1.0f;
+                const auto burst = ms < burstMs ? (float) std::exp (-std::fmod (ms, settings.spreadMs) / 2.0) : 1.0f;
                 out = 0.8f * bandPass (v, noiseGen.next()) * v.level * burst;
                 break;
             }
@@ -352,17 +385,17 @@ private:
         return out;
     }
 
-    // Simple 1st-order high-pass (difference), good enough for cymbal noise.
-    static float highPass (DrumVoice& v, float x) noexcept
+    // Simple 1st-order high-pass (difference), good enough for cymbal noise (Tone: the coefficient, 0.85 by default).
+    float highPass (DrumVoice& v, float x) const noexcept
     {
-        const auto y = 0.85f * (v.filterState + x - v.lastNoise);
+        const auto y = settings.highPass * (v.filterState + x - v.lastNoise);
         v.lastNoise = x;
         v.filterState = y;
         return y;
     }
 
     // Cheap band-pass: high-pass followed by a two-point average.
-    static float bandPass (DrumVoice& v, float x) noexcept
+    float bandPass (DrumVoice& v, float x) const noexcept
     {
         const auto hp = highPass (v, x);
         const auto y = 0.5f * (hp + v.lastHighPass);
@@ -370,10 +403,30 @@ private:
         return y;
     }
 
+    // (audio thread) the values the UI or automation sent since the last call, and the coefficients they give
+    void take() noexcept
+    {
+        const auto now = version.load();
+        if (now == taken)
+            return;
+        taken = now;
+        for (int i = 0; i < lynxdrums::paramCount; ++i)
+            lynxdrums::applyValue (kind, settings, i, values[(std::size_t) i].load());
+        decay = decayCoefficient (settings.ampDecayMs / 1000.0, sampleRate);
+        pitchDecay = decayCoefficient (settings.pitchDecayMs / 1000.0, sampleRate);
+        sweepHz = settings.maxHz - settings.minHz;
+        burstMs = (double) settings.snaps * settings.spreadMs;
+    }
+
     InstrumentKind kind;
     double sampleRate = 44100.0;
     float decay = 0.999f;
     double pitchDecay = 0.999;
+    lynxdrums::Settings settings;
+    double sweepHz = 110.0, burstMs = 30.0;
+    std::array<std::atomic<float>, lynxdrums::paramCount> values {};
+    std::atomic<std::uint32_t> version { 1 };
+    std::uint32_t taken = 0;
     std::array<DrumVoice, 4> voices {};
     Noise noiseGen;
     float nextPan = 0.0f, nextCents = 0.0f;
@@ -2035,6 +2088,10 @@ struct SamplerVoice
     int age = 0;
     int key = 60;
     double noteSemitones = 0.0; // its note's pitch at the start (semitones from the sample's own; round 190pi: a chord slide)
+    // the key a slide note's key counts from (issue #353): C5 for a note that transposes the sample (a slide to key K
+    // goes to K − 60), the note's own key for a slice (its key picks the slice, which plays at the sample's pitch: FL's
+    // Fruity Slicer bends it by the slide's interval, K − key, as Slicex does)
+    int slideFromKey = 60;
     std::uint32_t noteId = 0; // the note that started it (round 190ej): only that note's end releases it
     float env = 1.0f;      // envelope
     float envStep = 0.0f;  // attack step (> 0) or release step (< 0)
@@ -2072,6 +2129,9 @@ struct SamplerVoice
     // the channel's pitch it started with (knob + fine tune + main pitch, cents; NaN = doesn't follow) and how far a
     // live knob or main pitch move has taken it since (round 167a)
     float liveRef = std::numeric_limits<float>::quiet_NaN(), liveApplied = 0.0f;
+    // round 190ud (issue #375): started before the rack first told the instrument the channel's pitch (a note of a
+    // channel built a moment ago): it takes the next value as the one it started with, instead of never following
+    bool liveAnchor = false;
     const SampleData* data = nullptr; // this voice's sample (the chosen zone, in multi-sample)
     float zoneGain = 1.0f;
     double loopStart = 0.0, loopEnd = 0.0; // loopEnd > loopStart: the voice jumps back to the loop start
@@ -2467,6 +2527,7 @@ public:
         // FL's read speed: the rate ratio at the original pitch, else exp(cents·ln2/1200)·ratio
         target->rate = flrs::speedFor ((float) (semitones * 100.0), base);
         target->noteSemitones = semitones;
+        target->slideFromKey = sliced ? key : 60;
         target->reversed = backwards;
         if (asClip && data != nullptr && data->frames() > 0) // the DC a clip holds after its sample (a clip resumed past it)
         {
@@ -2577,7 +2638,14 @@ public:
         voicePan (asClip ? 0.0f : nextPan, target->panL, target->panR);
         target->basePan = asClip ? 0.0f : nextPan;
         target->cents = asClip ? 0.0f : nextCents;
-        target->liveRef = asClip ? std::numeric_limits<float>::quiet_NaN() : pitch.load() * 100.0f + liveRest;
+        // (round 190ud, issue #375: an audio clip follows the channel's PITCH too; FL 2026's render of a clip under a PITCH
+        // automation step moves at the step, with its speed: docs/analise/REA_rodada190ud.md)
+        // A clip on a channel stretched to the tempo in a stretch mode (TIME set, keep pitch) does not follow: FL's render of the same
+        // step on such a clip did not move (REA_rodada190ud.md §1; its Sampler notes did not either, which LYNX's do since
+        // round 167a: unchanged here)
+        const auto follows = ! (asClip && keyShift.load (std::memory_order_relaxed) && warpedTempo.load (std::memory_order_relaxed));
+        target->liveRef = follows ? pitch.load() * 100.0f + liveRest : std::numeric_limits<float>::quiet_NaN();
+        target->liveAnchor = follows && std::isnan (liveRest);
         if (shaper != nullptr)
             shaper->voiceStarted ((int) (target - voices.data()));
 
@@ -2623,6 +2691,7 @@ public:
         double owed = 0.0; // input frames owed to the shifter (n / factor per block, the fraction carried)
         double tempoAt = 1.0; // issue #187: the tempo ratio the shifter's alignment is set for (its priming assumes 1)
         int pos = 0, count = 0;
+        bool reprime = false; // round 190ud: the channel's pitch moved: start the shifter again where the voice is (render)
     };
     // Stretch keeping pitch (round 162, issue #9): a transposed note reads the stretched sample at its own speed, so it
     // lasts as long as at the root key, and its pitch shifter transposes it (FL's Stretch modes: "pitch changes keep
@@ -2704,6 +2773,24 @@ public:
         ks.pos = ks.count = 0;
         ks.owed = 0.0;
         ks.tempoAt = 1.0;
+    }
+
+    // Round 190ud (issue #375): a shifted voice whose transposition (or, for a clip's own shift, its speed) the channel's
+    // pitch moved. The shifter only hears the change in the source it reads next, which comes out after its latency (100 ms
+    // analysis blocks: the step was heard 120-160 ms late, FL moves a sounding note at the step), so it starts again from
+    // where the voice is, primed with the new value, as a note starting there would. One priming (~1 ms), from the render's
+    // budget (a voice past it keeps its old shift for one more block).
+    void restartShift (const SamplerVoice& v, KeyShift& ks) noexcept
+    {
+        const auto kernel = ks.ahead.kernel; // (a wide clip shift's own interpolation, startKeyShift)
+        ks.ahead = v;
+        ks.ahead.kernel = kernel;
+        ks.ahead.pitchMul = 1.0;
+        ks.primed = false;
+        ks.pos = ks.count = 0;
+        ks.owed = 0.0;
+        ks.tempoAt = 1.0;
+        ks.reprime = false;
     }
 
     // the transposition the shifter applies now: the note's (gliding), the pitch envelope / LFO and the pitch wheel
@@ -2884,23 +2971,52 @@ public:
 
     // FL's channel PITCH knob is its pitch bend (Misc › pitch bend range): a sounding note follows it, and the main
     // pitch (round 167a, REA_rodada167a §1). A stretched voice that keeps its length moves its transposition instead.
+    // Round 190ud (issue #375, FL 2026 renders of a PITCH automation step, REA_rodada190ud.md): audio clips follow it too
+    // (FL's clip, like its Sampler note, jumps at the step and plays faster / slower: varispeed); no glide in FL either.
+    // Audio thread (the rack calls it before each render); voices only, no lock.
     void setChannelPitchNow (float knob, float rest) noexcept override
     {
         liveRest = rest;
         const auto now = knob + rest;
-        if (clipMode || ! std::isfinite (now))
+        if (! std::isfinite (now))
             return;
+        const auto shiftsTransposition = keyShift.load (std::memory_order_relaxed);
         for (auto& v : voices)
-            if (v.active && ! std::isnan (v.liveRef))
-                if (const auto want = now - v.liveRef; want != v.liveApplied)
+        {
+            if (! v.active)
+                continue;
+            if (v.liveAnchor) // (started before the first call: what it plays now is where it started)
+            {
+                v.liveAnchor = false;
+                v.liveRef = now;
+                v.liveApplied = 0.0f;
+                continue;
+            }
+            if (std::isnan (v.liveRef))
+                continue;
+            if (const auto want = now - v.liveRef; want != v.liveApplied)
+            {
+                const auto ratio = std::exp2 ((double) (want - v.liveApplied) / 1200.0);
+                const auto before = v.liveApplied;
+                v.liveApplied = want;
+                auto& ks = shifts[(std::size_t) (&v - voices.data())];
+                if (ks.on && shiftsTransposition) // (keep length: the shifter transposes)
+                    ks.factor *= ratio;
+                else
                 {
-                    const auto ratio = std::exp2 ((double) (want - v.liveApplied) / 1200.0);
-                    v.liveApplied = want;
-                    if (auto& ks = shifts[(std::size_t) (&v - voices.data())]; ks.on)
-                        ks.factor *= ratio;
-                    else
-                        v.rate *= ratio;
+                    v.rate *= ratio;
+                    if (ks.on) // (an audio clip's own shift, its speed the channel's: the shifter's source reads at it too)
+                        ks.ahead.rate *= ratio;
                 }
+                // a jump (a step, a click on the knob: 50 cents or more in one block) is heard at once (restartShift in
+                // render); a glide (a knob drag, an automation ramp: small moves every block) goes through the shifter
+                // as it always did, smoothly, a shifter's latency late — restarting it every block would chop the sound
+                // and cost a priming per block. A voice stretched to the tempo (TIME set) keeps that too: FL's render
+                // moved such a voice not at all (REA_rodada190ud.md §1), and FL's Thief automates one (808 Snare)
+                if (ks.on && std::abs ((double) (want - before)) >= 50.0 && ! warpedTempo.load (std::memory_order_relaxed))
+                    ks.reprime = true;
+            }
+        }
     }
 
     // a VFX changes a sounding note (round 164b): its fine pitch, pan or volume
@@ -3066,7 +3182,10 @@ public:
             {
                 if (shift.on && ! shift.moves (v.key))
                     continue; // (a note of another colour keeps its pitch, round 190pi)
-                const auto semitones = shift.on ? v.noteSemitones + (double) shift.cents / 100.0 : slideSemitones;
+                // (a slice bends by the slide's interval from its own key, issue #353; FL 2026's renders of Fruity Slicer)
+                const auto semitones = shift.on                ? v.noteSemitones + (double) shift.cents / 100.0
+                                       : v.slideFromKey == 60 ? slideSemitones
+                                                              : (key - v.slideFromKey) + (double) pitch.load() + cents / 100.0;
                 // a shifted voice (stretch keeping pitch) glides its transposition, not its speed (round 162)
                 if (auto& ks = shifts[(std::size_t) (&v - voices.data())]; ks.on)
                 {
@@ -3395,8 +3514,13 @@ public:
             auto primeBudget = offlineRendering() ? keyShiftVoices : 2;
             for (auto& v : voices)
                 if (v.active && v.data != nullptr && v.flVoice)
-                    if (auto& ks = shifts[(std::size_t) (&v - voices.data())]; ! ks.on || primeKeyShift (v, ks, primeBudget))
+                {
+                    auto& ks = shifts[(std::size_t) (&v - voices.data())];
+                    if (ks.on && ks.reprime && (! ks.primed || primeBudget > 0)) // (round 190ud: the channel's pitch moved)
+                        restartShift (v, ks);
+                    if (! ks.on || primeKeyShift (v, ks, primeBudget))
                         renderFl (v, left, right, n, chanVol, chanPan);
+                }
         }
 
         // the project's triangular panning law (round 167k: FL's render of FPC pads and the decompiled audio clip mixer
@@ -3439,7 +3563,10 @@ public:
         {
             if (! v.active || v.data == nullptr || v.flVoice)
                 continue;
-            if (auto& ks = shifts[(std::size_t) (&v - voices.data())]; ks.on && ! primeKeyShift (v, ks, primeBudget))
+            auto& voiceShift = shifts[(std::size_t) (&v - voices.data())];
+            if (voiceShift.on && voiceShift.reprime && (! voiceShift.primed || primeBudget > 0)) // (round 190ud: the channel's pitch moved)
+                restartShift (v, voiceShift);
+            if (voiceShift.on && ! primeKeyShift (v, voiceShift, primeBudget))
                 continue; // (its shifter primes in the next block)
 
             const auto* l = v.data->leftData();
@@ -4429,6 +4556,18 @@ thread_local int hostBlockOffsetValue = 0;
 }
 void setHostBlockOffset (int samples) noexcept { hostBlockOffsetValue = samples; }
 int hostBlockOffset() noexcept { return hostBlockOffsetValue; }
+
+namespace
+{
+thread_local int hostLatencyShiftValue = 0; // (issue #356, round 190te)
+}
+void setHostLatencyShift (int samples) noexcept { hostLatencyShiftValue = samples; }
+int hostLatencyShift() noexcept { return hostLatencyShiftValue; }
+double hostPlayHeadTick() noexcept
+{
+    const auto late = hostLatencyShiftValue;
+    return late > 0 ? hostTimeline().tickLate (hostBlockOffsetValue, late) : hostTimeline().tickAt (hostBlockOffsetValue);
+}
 
 namespace
 {

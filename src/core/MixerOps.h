@@ -28,6 +28,9 @@ void swapTracks (Song& song, int a, int b);
 // mixer with a Current track takes the Current track's place (its number) and the Current track moves one on.
 int currentTrack (const Song& song) noexcept;
 bool isCurrentTrack (const Song& song, int t) noexcept;
+// The mixer's last insert, the Current track left out (0 = only the Master). FL's target mixer track box ends there
+// (round 190tv: Alt+wheel's top stop).
+int lastInsert (const Song& song) noexcept;
 int addCurrentTrack (Song& song);
 bool keepCurrentLast (Song& song);
 
@@ -71,7 +74,8 @@ void removeLostSends (Song& song, int track, int index = -1);
 std::vector<int> playlistTracksLinkedTo (const Song& song, const std::vector<int>& tracks);
 
 // Routes `channels` to insert `track` (all of them), or, with `startingHere`, to consecutive inserts from
-// `track` on (adding inserts as needed, up to maxMixerTracks). Returns the insert of each channel.
+// `track` on (adding inserts as needed, up to maxMixerTracks), each insert taking its channel's name and colour (FL's
+// Ctrl+Shift+L, issue #357). Returns the insert of each channel.
 std::vector<int> linkChannels (Song& song, const std::vector<int>& channels, int track, bool startingHere);
 
 // Removes the unused inserts (Song::insertInUse) at the end of the mixer, keeping at least `keep` inserts (round 163,
@@ -468,9 +472,22 @@ int setPdcForAllTracks (Song& song);
 std::vector<int> playlistTracksOn (const Song& song, const std::vector<int>& inserts);
 std::vector<int> channelsOn (const Song& song, const std::vector<int>& inserts);
 
-// All effects of the insert on or off (the "effects" switch).
+// All effects of the insert on or off (every slot's own switch).
 void setAllEffectsEnabled (Song& song, int track, bool enabled);
 bool anyEffectEnabled (const Song& song, int track) noexcept;
+
+// FL's per-insert effects switch (round 190to, item 96: MixerTrack::effectsOn; the strip's "Enable effect slots / view
+// editors" icon, the Effects panel's FX button, the Simple layout's chain bypass and the Playlist inserts' FX switch). Off,
+// the whole chain is bypassed and each slot keeps its own switch (FL 2026 live check 190tm g04/g05).
+bool effectsOn (const Song& song, int track) noexcept;
+void setEffectsOn (Song& song, int track, bool on);
+// whether the insert's effects play: the switch on and at least one slot on (the plug icon's orange)
+bool effectsPlaying (const Song& song, int track) noexcept;
+// For a format without the switch (.als, DAWproject, FL Studio Mobile, a copy for LYNX 0.1.32): every slot of an insert
+// whose switch is off is switched off and the switch on again, so the file sounds as LYNX plays it (only the slots' own
+// switches are lost). Returns the inserts it changed.
+std::vector<int> foldEffectsSwitch (Song& song);
+bool anyEffectsSwitchedOff (const Song& song) noexcept;
 
 // --- FL's Disk recording (round 167a, REA_rodada167a §4 / §7) -------------------------------------------------------
 // "Auto-create audio clip": what "Render armed / selected tracks to wave file(s)" puts in the project afterwards. Per file,

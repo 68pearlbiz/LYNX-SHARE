@@ -1,4 +1,6 @@
+#include "core/ModifierMap.h"
 #include "ui/FlMods.h"
+#include "core/EditorGestures.h" // (issue #290, round 190sv: gesture::pinchZoomFactor)
 #include "engine/SafeWrite.h"
 #include "ui/EventEditor.h"
 #include "ui/DragSongWatch.h"
@@ -529,6 +531,15 @@ public:
         repaint();
     }
 
+    // issue #290 (round 190sv): a touchpad pinch zooms as Ctrl+wheel does, around the pointer
+    void mouseMagnify (const juce::MouseEvent& e, float scale) override
+    {
+        const auto at = xToTick (e.x);
+        pixelsPerTick = juce::jlimit (2.0 / ticksPerStep, 80.0 / ticksPerStep, pixelsPerTick * gesture::pinchZoomFactor (scale));
+        scroll = juce::jmax (0.0, at - (e.x - plotArea().getX()) / pixelsPerTick);
+        repaint();
+    }
+
     bool keyPressed (const juce::KeyPress& key) override
     {
         if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
@@ -786,7 +797,9 @@ private:
                       [] { EventEditorHooks::onBrowseAutomations(); });
         menu.addItem (theme::mnemonic (tr ("Save automation as..."), 'S'), hasEvents, false, [this] { saveScore(); });
         menu.addSeparator();
-        menu.addItem (theme::mnemonic (tr ("Import MIDI file..."), 'I') + "\tCtrl+M", canEdit, false, [this] { chooseMidi(); });
+        // (no key on a Mac: ⌘M is macOS's Minimize there, round 190uk)
+        menu.addItem (theme::mnemonic (tr ("Import MIDI file..."), 'I') + (modmap::hostOs() == modmap::Os::mac ? "" : "\tCtrl+M"), canEdit, false,
+                      [this] { chooseMidi(); });
         menu.addItem (theme::mnemonic (tr ("Paste from MIDI clipboard..."), 'P') + "\tShift+Ctrl+V", canEdit && midiclipboard::hasMidi(), false,
                       [this] { pasteMidi(); });
         menu.addSeparator();

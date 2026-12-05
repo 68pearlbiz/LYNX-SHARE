@@ -1,4 +1,5 @@
 #include "ui/TextCache.h"
+#include "ui/KeyText.h" // round 190uv (issue #393)
 #include "ui/HowTo.h" // round 190qx
 #include "ui/ShotShowing.h"
 #include "ui/DetailView.h"
@@ -17,6 +18,7 @@
 #include "core/ClipLoopOps.h"
 #include "core/ClipSample.h"
 #include "core/DetailChain.h"
+#include "core/TrackOnly.h" // round 190uq: notesChannelOf
 #include "core/RackOps.h"
 #include "core/Groove.h"
 #include "core/GrooveAudio.h"
@@ -535,7 +537,7 @@ public:
             const auto from = cards[(std::size_t) dragCard].index;
             const auto to = effectPositionFor (positionAt (e.x));
             const auto tag = tagOf (from);
-            if (e.mods.isCtrlDown()) // round 190ce: Ctrl + drag leaves the device where it was and drops a copy
+            if (flmods::ctrl (e.mods)) // round 190ce: Ctrl + drag leaves the device where it was and drops a copy
                 duplicateDevice (from, to);
             else
             {
@@ -1962,7 +1964,7 @@ private:
                     theme::drawLiveKnobAutomationLed (g, knob);
             }
             g.setColour (hot ? colour::textPrimary : ll::text);
-            g.drawFittedText (spec.text (value), rr.removeFromTop (14), juce::Justification::centred, 1, 0.75f); // (round 190qw: narrowed before "..."; "1/8 dot. (...")
+            g.drawFittedText (spec.text (value), rr.removeFromTop (14), juce::Justification::centred, 1, 1.0f); // (round 190qw: narrowed before "..."; "1/8 dot. (...")
         }
     }
 
@@ -1995,7 +1997,7 @@ private:
             drawKnob (g, knob, juce::jlimit (0.0f, 1.0f, v01), spec.minimum < 0.0, (hover.card == i && hover.knob == k) || (knobCard == i && knobDrag == k) ? colour::accent : colour::knobArc,
                       hover.card == i && hover.knob == k);
             g.setColour (colour::textPrimary);
-            g.drawFittedText (spec.text (value), rr.removeFromTop (14), juce::Justification::centred, 1, 0.75f); // (round 190qw: narrowed before "..."; "1/8 dot. (...")
+            g.drawFittedText (spec.text (value), rr.removeFromTop (14), juce::Justification::centred, 1, 1.0f); // (round 190qw: narrowed before "..."; "1/8 dot. (...")
         }
     }
 
@@ -2658,7 +2660,7 @@ public:
                     n.start = twice ? n.start * 2 : n.start / 2;
                     n.length = std::max<std::int64_t> (1, twice ? n.length * 2 : n.length / 2);
                 }
-                if (p.lengthTicks > 0)
+                if (p.setLength() > 0) // (round 190uf: a draft length with notes is automatic)
                     p.lengthTicks = std::max<std::int64_t> (1, twice ? p.lengthTicks * 2 : p.lengthTicks / 2);
             });
         };
@@ -4019,6 +4021,15 @@ private:
             }
             dockedTrack = shownTrack();
             dockedScene = shownScene();
+            // round 190uq (the Simple layout's empty Piano roll, checked here too): the docked Piano roll shows the selected
+            // channel's notes, so the clip's track's instrument (Live: a MIDI clip plays its track's instrument), or the
+            // channel that plays its notes when they are all another one's — not the channel of the track picked before
+            {
+                const auto ownTrack = arrangement >= 0 ? clip->track : track;
+                if (const auto edit = trackonly::notesChannelOf (song, clip->pattern, detailchain::forTrack (song, ownTrack).channel);
+                    edit >= 0 && edit != engine.getSelectedChannel())
+                    engine.setSelectedChannel (edit);
+            }
             auto* e = hooks.dockPianoRoll (clip->pattern);
             if (auto* roll = dynamic_cast<PianoRollComponent*> (e)) // (round 190im, R13: the launched clip's position)
                 roll->launchedPlayhead = [safe = juce::Component::SafePointer<ClipPage> (this), roll] {
@@ -4127,8 +4138,9 @@ DetailView::DetailView (AudioEngine& e, Hooks h) : engine (e), hooks (std::move 
     }
     clipTab.setButtonText (tr ("Clip"));
     devicesTab.setButtonText (tr ("Devices"));
-    clipTab.setTooltip (tr ("The selected clip (Shift+Tab switches, Ctrl+Alt+3)"));
-    devicesTab.setTooltip (tr ("The selected track's devices: its instrument and its insert's effects (Shift+Tab switches, Ctrl+Alt+4)"));
+    clipTab.setTooltip (trKeys ("The selected clip ({0} switches, {1})", { ui::keytext::action ("view.detailSwitch"), ui::keytext::action ("view.detailClip") }));
+    devicesTab.setTooltip (trKeys ("The selected track's devices: its instrument and its insert's effects ({0} switches, {1})",
+                                  { ui::keytext::action ("view.detailSwitch"), ui::keytext::action ("view.detailDevices") }));
     clipTab.onClick = [this] { setPage (Page::clip); };
     devicesTab.onClick = [this] { setPage (Page::devices); };
     optionsButton.setButtonText (juce::String::fromUTF8 ("\xe2\x8b\xaf"));
@@ -4244,7 +4256,7 @@ void DetailView::paint (juce::Graphics& g)
     }
     else
         what = tr ("Clip");
-    what << "   (" << tr ("Shift+Tab: {0}", { devicesPage ? tr ("Clip") : tr ("Devices") }) << ")";
+    what << "   (" << trKeys ("{1}: {0}", { devicesPage ? tr ("Clip") : tr ("Devices"), ui::keytext::action ("view.detailSwitch") }) << ")";
     g.drawText (what, strip.reduced (8, 0).withTrimmedRight (240), juce::Justification::centredLeft, true);
 }
 
@@ -4373,7 +4385,7 @@ void DetailView::paintLiveStrip (juce::Graphics& g)
     }
     else
         what = tr ("Clip");
-    what << "   (" << tr ("Shift+Tab: {0}", { devicesPage ? tr ("Clip") : tr ("Devices") }) << ")";
+    what << "   (" << trKeys ("{1}: {0}", { devicesPage ? tr ("Clip") : tr ("Devices"), ui::keytext::action ("view.detailSwitch") }) << ")";
     g.setColour (ll::text);
     textcache::drawText (g, what, field.reduced (6, 0), juce::Justification::centredLeft, true);
     if (nameWidth > 0)

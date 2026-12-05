@@ -1,4 +1,5 @@
 #include "ui/VideoPlayerView.h"
+#include "core/EditorGestures.h" // (issue #290, round 190sv: gesture::pinchZoomFactor)
 #include "ui/FileChoosers.h"
 #include "ui/WaveTravellerEditor.h"
 #include "ui/DirectWaveEditor.h"
@@ -47,6 +48,7 @@
 #include "ui/SoundFontEditor.h"
 #include "ui/Theme.h"
 #include "ui/ToolWindow.h"
+#include "ui/WindowOwner.h"
 #include "ui/VfxEditors.h"
 #include "ui/ShotScale.h"
 
@@ -391,6 +393,17 @@ public:
             return;
         const auto before = toWorld (e.position);
         zoom = std::clamp (zoom * (delta > 0 ? 1.1f : 1.0f / 1.1f), 0.25f, 3.0f);
+        offset = before - e.position / zoom;
+        repaint();
+    }
+
+    // issue #290 (round 190sv): a touchpad pinch zooms the map around the pointer, as Ctrl+wheel does
+    void mouseMagnify (const juce::MouseEvent& e, float scale) override
+    {
+        if (surfaceView)
+            return;
+        const auto before = toWorld (e.position);
+        zoom = std::clamp (zoom * (float) gesture::pinchZoomFactor (scale), 0.25f, 3.0f);
         offset = before - e.position / zoom;
         repaint();
     }
@@ -1796,7 +1809,7 @@ public:
         builtIn ("Controller", InstrumentKind::voltage, "Voltage Controller", [] (ChannelDef& c) { c.pluginState = voltage::write (voltage::Settings {}); });
         for (const auto kind : { InstrumentKind::kick, InstrumentKind::snare, InstrumentKind::hat, InstrumentKind::clap })
             builtIn ("Drum", kind, juce::String (effectNameOf (kind)));
-        builtIn ("MIDI", InstrumentKind::midiOut, "MIDI Out", [] (ChannelDef& c) { midictl::writeMidiOut (c.pluginState, midictl::MidiOutSettings {}); });
+        builtIn ("MIDI", InstrumentKind::midiOut, "MIDI Out", [] (ChannelDef& c) { midictl::writeMidiOut (c.pluginState.edit(), midictl::MidiOutSettings {}); });
         builtIn ("Misc", InstrumentKind::layer, tr ("Layer")); // round 165c: plays the generators on its Children pin
         builtIn ("Misc", InstrumentKind::soundfont, "LYNX Soundfont", [] (ChannelDef& c) { c = sf::makeChannel(); });
         builtIn ("Visual", InstrumentKind::videoplayer, "Fruity Video Player", [] (ChannelDef& c) { c.pluginState = video::write (video::Settings {}); });
@@ -2785,6 +2798,10 @@ void open (AudioEngine& engine, Target target, const juce::String& title)
     {
         window->setResizable (true, false);
         window->setResizeLimits (480, 320, 2400, 1600);
+        // round 190sy (Discord 10.net): FL's Patcher is a plugin; its window docks in the workspace as every plugin
+        // window does (the racks too, RackEditor.cpp); LYNX_RACKS_DOCK=0 keeps the old floating window
+        if (juce::SystemStats::getEnvironmentVariable ("LYNX_RACKS_DOCK", "1") != "0")
+            dockOrKeepAbove (*window);
     }
 }
 } // namespace

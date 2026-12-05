@@ -3,6 +3,7 @@
 #include "core/Comping.h"
 #include "core/NoteEdit.h"
 #include "core/PlaylistOps.h"
+#include "core/FadeDefaults.h"
 
 #include <algorithm>
 #include <cmath>
@@ -129,6 +130,8 @@ std::vector<Part> loopPasses (const Placement& p, std::int64_t loopStart, std::i
 int playbackInsert (const Song& song, int recordedOn, RecordSource point)
 {
     const auto inserts = (int) song.mixer.size();
+    if (recordedOn == 0 && inserts > 0) // (round 190to: a take of the Master plays through the Master, where it goes)
+        return 0;
     if (recordedOn <= 0 || recordedOn >= inserts)
         return -1;
     if (point == RecordSource::externalInput)
@@ -149,6 +152,37 @@ int playbackInsert (const Song& song, int recordedOn, RecordSource point)
         if (send.target > 0 && send.target < inserts && send.target != recordedOn && (lowest < 0 || send.target < lowest))
             lowest = send.target;
     return lowest > 0 ? lowest : 0;
+}
+
+bool armedRecordsNothing (const Song& song, int track)
+{
+    const auto inserts = (int) song.mixer.size();
+    if (track < 0 || track >= inserts)
+        return false;
+    const auto& mt = song.mixer[(std::size_t) track];
+    if (mt.inputChannel >= 0)
+        return false;
+    if (mt.recordSource == RecordSource::externalInput)
+        return true;
+    if (track == 0) // (the Master: whatever plays reaches it)
+        return false;
+    if (std::any_of (song.channels.begin(), song.channels.end(), [track] (const ChannelDef& c) { return c.mixerTrack == track; }))
+        return false;
+    for (int src = 1; src < inserts; ++src)
+    {
+        if (src == track)
+            continue;
+        if (song.routes (src, track))
+            return false;
+        for (const auto& fx : song.mixer[(std::size_t) src].effects)
+            for (int o = 0; o < maxSlotSends; ++o)
+                if (slotSendTarget (fx, o) == track)
+                    return false;
+        for (const auto& tap : fruitySendsOf (song, src))
+            if (tap.target == track)
+                return false;
+    }
+    return true;
 }
 
 namespace
@@ -287,6 +321,7 @@ void placeTakeClips (Song& song, const std::vector<TakeFile>& files, const std::
             clip.offset = part.offset;
             clip.offsetFraction = part.offsetFraction;
             clip.muted = muted;
+            fadedefaults::onRecorded (clip, song.bpm); // round 190tr (#349, off by default)
             song.playlist.push_back (clip);
         };
 

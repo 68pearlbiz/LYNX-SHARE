@@ -175,6 +175,39 @@ inline int addKeyMarker (Pattern& p, std::int64_t tick, const State& s)
     return -1;
 }
 
+// The Playlist's key markers (round 190ti: FL 2026's Playlist › Time markers › Add key marker ▸, live check 11-30): song
+// markers of action Key/Scale, named after their key ("C Other Dorian", a note before it in the ruler). FL's marker menu
+// lists no Key/Scale action for them; the Piano roll's rows did not follow one (FL check 11-30: a pattern's rows kept their
+// own shading under a Dorian Playlist marker). Round 190tm (QUEUE 0.1.33 item 93, FL check 12-01): in Song mode too — a
+// pattern clip under an F♯ Major Playlist marker, opened in the Piano roll: its rows stayed the editor's own (Black notes,
+// and Automatic's own key), its ruler showed no Playlist marker. So the Piano roll reads only its pattern's key markers.
+inline State stateAt (const std::vector<Marker>& markers, std::int64_t tick)
+{
+    int found = -1;
+    for (int i = 0; i < (int) markers.size(); ++i)
+        if (isKeyMarker (markers[(std::size_t) i]) && markers[(std::size_t) i].tick <= tick)
+            if (found < 0 || markers[(std::size_t) i].tick >= markers[(std::size_t) found].tick)
+                found = i;
+    return found < 0 ? State {} : stateOf (markers[(std::size_t) found]);
+}
+inline int addKeyMarker (std::vector<Marker>& markers, std::int64_t tick, const State& s)
+{
+    tick = std::max<std::int64_t> (0, tick);
+    for (int i = 0; i < (int) markers.size(); ++i)
+        if (isKeyMarker (markers[(std::size_t) i]) && markers[(std::size_t) i].tick == tick)
+        {
+            setState (markers[(std::size_t) i], s);
+            return i;
+        }
+    const auto m = keyMarker (tick, s);
+    markers.push_back (m);
+    std::stable_sort (markers.begin(), markers.end(), [] (const Marker& x, const Marker& y) { return x.tick < y.tick; });
+    for (int i = (int) markers.size() - 1; i >= 0; --i)
+        if (markers[(std::size_t) i] == m)
+            return i;
+    return -1;
+}
+
 // LYNX extra: the key `s` over [from, to) only. The key markers inside go, a key marker at `from` sets `s`, and at `to`
 // one brings back what applied there before (unless a key marker is already at `to`, or `s` already applied there).
 inline void addKeyRegion (Pattern& p, std::int64_t from, std::int64_t to, const State& s)

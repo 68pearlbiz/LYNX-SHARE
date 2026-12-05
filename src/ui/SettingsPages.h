@@ -54,6 +54,8 @@ struct GeneralOptions
     // control under the mouse also shows next to the cursor (round 190qk: stays off by default — it cost idle CPU in --uiperf)
     bool hoverValues = false;
     int editPatternsIn = 0;     // 0 = Piano Roll when it has notes, 1 = Channel Rack, 2 = Piano Roll
+    int knobWheel = 0;          // issue #302 (round 190sr): core/KnobWheel.h — 0 always (FL), 1 only with Ctrl, 2 never
+    int macMenuBar = 0;         // issue #322 (round 190sw): core/MacMenuBar.h — 0 macOS's menu bar, 1 both (FL), 2 in the window
     int undoLevels = prefs::defaultUndoLevels;
     // FL's General › "Alternate undo mode" (round 167k; on: classic undo, Ctrl+Z steps back; off: Ctrl+Z undoes, then
     // redoes). On by default, as in FL 2026 (round 190mz, issue #214; core/UndoKeys.h)
@@ -61,6 +63,9 @@ struct GeneralOptions
     int autosaveMinutes = prefs::defaultAutosaveMinutes; // 0 = never
     int autosaveKeep = prefs::defaultAutosaveKeep;
     bool askUnusedRecordings = true; // offer to delete takes a project no longer uses when it closes
+    // FL's "Ask for data folder ... when saving unsaved projects" (round 190ue, PR #373): the first save of a new project
+    // opens the Save as window (off: the file dialog; the window's "Don't show this in the future" turns it off)
+    bool askSaveWindow = true;
     bool backupWaitsForQuiet = true; // round 177d: a backup waits while playing and right after MIDI input too
     int backupLongestWaitMinutes = prefs::defaultBackupLongestWaitMinutes; // ...and is written anyway after this long
     bool crossfadesInNewProjects = true; // FL's "Enable automatic crossfades in new projects" (Settings › Project; round 166e)
@@ -100,6 +105,8 @@ struct SettingsHooks
     std::function<void (bool)> showLinkToggle;
     std::function<bool()> toolbarGrouped;            // the toolbar's Grouped look (round 190qg; the LYNX extras page)
     std::function<void (bool)> setToolbarGrouped;
+    std::function<bool()> toolbarWorkTime;           // round 190ss (#306): the Working time panel shown
+    std::function<void (bool)> setToolbarWorkTime;
     // round 190qx: Settings › General › Hints and warnings "Show tips" (the main window keeps it with its onboarding state)
     std::function<bool()> tipsShown;
     std::function<void (bool)> showTips;

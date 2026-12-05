@@ -2,6 +2,7 @@
 
 #include <utility>
 #include "core/EscClose.h"
+#include "core/MarkerPlan.h" // round 190sv (#304)
 #include "core/RulerGestures.h" // round 190nq (#227)
 #include "core/Sections.h"      // round 190ol (P1)
 #include "core/ChordLane.h"     // round 190pf (P13)
@@ -21,6 +22,7 @@
 #include "core/TakeCleanup.h"
 #include "core/TransportEdit.h"
 #include "core/MuteKeys.h"
+#include "core/ArrowKeys.h" // round 190tb
 #include "core/SaveExtras.h" // round 190qo (#215, #251)
 #include "core/StartPage.h"
 #include "core/TrackOnly.h"
@@ -34,6 +36,24 @@
 #include "core/MidiPreview.h"
 #include "core/BrowserTags.h"
 #include "core/BrowserDoubleClick.h" // round 190se (issue #323)
+#include "core/MarkerJump.h"  // round 190so (#312)
+#include "core/MixerRows.h"   // round 190so (#294, #295)
+#include "core/PinnedTracks.h" // round 190so (#293)
+#include "core/ViewExtras.h"  // round 190so (#294, #305, #343)
+#include "core/SlotAltClick.h" // round 190sr (issue #320)
+#include "core/EditorGestures.h" // round 190sr (issue #273)
+#include "core/TrackHeaderLayout.h" // round 190ss (#300)
+#include "core/FadeDefaults.h" // round 190tr (#349)
+#include "core/SliceExtras.h" // round 190st (#339, #340)
+#include "core/FileMarkers.h" // round 190st (#316)
+#include "core/ClipWarp.h"    // round 190st (#314)
+#include "core/StretchGrip.h" // round 190st (#291)
+#include "core/LatencyTransport.h" // round 190te (#356)
+#include "core/RoutingCables.h" // round 190sw (issue #292)
+#include "core/OsPaste.h"       // round 190tp (issue #366)
+#include "core/TrackMoveDrag.h" // round 190tp (issue #365)
+#include "ui/SlotCopyDrag.h" // round 190ua (issue #370)
+#include "core/RackGroup.h" // round 190ut (issue #390)
 #include "engine/AudioEngine.h"
 #include "engine/MidiFileIo.h"
 #include "ui/HintBar.h"
@@ -140,6 +160,8 @@ bool readUiOption (const juce::String& key, bool on)
         loopanalysis::dropDetects() = on;
     else if (key == "escClosesWindows") // issue #217 (round 190ng): FL's Esc closes the focused window
         escclose::enabled() = on;
+    else if (key == "escClearsSelection") // round 190td (D1): the first Esc clears the selection
+        escclose::clearsSelectionFirst() = on;
     else if (key == "trackClipsShown") // round 190ne: track clips listed in the pattern selector too (the Picker group's switch)
         trackclips::setShownInSelector (on);
     else if (key == "rulerSeeksAnyTool") // issue #227 (round 190nq, LYNX extra)
@@ -170,6 +192,8 @@ bool readUiOption (const juce::String& key, bool on)
         trackversions::patternMenus() = on;
     else if (key == "muteKeyToggles") // issue #249 (round 190oq, LYNX extra)
         mutekeys::setToggles (on);
+    else if (key == "plainArrowsMove") // round 190tb (LYNX extra): the plain arrows move the selection in the Pattern layout
+        arrowkeys::setPlainMoves (on);
     else if (key == "startPage") // issue #252 (round 190oq; on by default, FL-exact)
         startpage::setEnabled (on);
     else if (key == "rangeEdits") // round 190pa (P14, LYNX extra): Ctrl+Alt+drag ranges in the Pattern layout
@@ -178,6 +202,8 @@ bool readUiOption (const juce::String& key, bool on)
         saveextras::setAlwaysCollect (on);
     else if (key == "exportNoDialog") // issue #215 (round 190qo, LYNX extra)
         saveextras::setExportNoDialog (on);
+    else if (key == "saveWindowAlways") // PR #373 (round 190ue, LYNX extra)
+        saveextras::setSaveWindowAlways (on);
     else if (key == "simpleDropStrip") // round 190qu (Discord 11-24): the Simple drop strip under the tracks, always
         simpletracks::dropStripAlways = on;
     else if (key == "pluginRecent") // round 190qi's lists (rollup 0.1.32 step 3: switches on the extras page)
@@ -190,6 +216,69 @@ bool readUiOption (const juce::String& key, bool on)
         browsertags::tabCompletes() = on;
     else if (key == "browserDoubleClickAdds") // issue #323 (round 190se, LYNX extra)
         browserclick::doubleClickAdds() = on;
+    // round 190so (0.1.33 block A3, the Playlist view group)
+    else if (key == "pinnedTracks")
+        pinned::enabled = on;
+    else if (key == "playlistMixerRows")
+        mixerrows::shown = on;
+    else if (key == "routingCables") // issue #292 (round 190sw)
+        routecables::on = on;
+    else if (key == "mixerRowsReturns")
+        mixerrows::returnsShown = on;
+    else if (key == "mixerRowsMaster")
+        mixerrows::masterShown = on;
+    else if (key == "playlistWideMeters")
+        widemeter::on = on;
+    else if (key == "toolbarMeterValues")
+        toolbarextras::meterValues = on;
+    else if (key == "secondaryTime")
+        toolbarextras::secondaryTime = on;
+    else if (key == "markerNumberKeys")
+        markerjump::numberKeys = on;
+    else if (key == "emptyDoubleClick")
+        emptyworkspace::doubleClick = on;
+    else if (key == "sliceEscape") // round 190st (#339)
+        sliceextras::escapeCancels = on;
+    else if (key == "sliceHoverLine") // round 190st (#340)
+        sliceextras::hoverLine = on;
+    else if (key == "fileMarkerHints") // round 190st (#316)
+        filemarkers::hintsOn = on;
+    else if (key == "stretchSpeeds") // round 190st (#314)
+        clipwarp::showSpeeds = on;
+    else if (key == "trackDragMoves") // round 190tp (#365)
+        trackmovedrag::plainDragMoves = on;
+    else if (key == "pasteOsFiles") // round 190tp (#366)
+        ospaste::enabled = on;
+    else if (key == "stretchGrip") // round 190st (#291)
+        stretchgrip::patternOn = on;
+    else if (key == "stretchGripOther")
+        stretchgrip::otherOn = on;
+    else if (key == "latencyTransport") // round 190te (#356)
+        latencytransport::patternOn.store (on);
+    else if (key == "latencyTransportOther")
+        latencytransport::otherOn.store (on);
+    else if (key == "alwaysPianoRoll")
+        patternclipopen::enabled() = on;
+    else if (key == "slotAltClickDeletes") // issue #320 (round 190sr, LYNX extra)
+        slotaltclick::deletes() = on;
+    else if (key == "slotDragCopy") // issue #370 (round 190ua, LYNX extra)
+        slotdragcopy::enabled() = on;
+    else if (key == "rackShiftDragSelection") // issue #390 (round 190ut, LYNX extra, on)
+        rackgroup::shiftDrag() = on;
+    else if (key == "rackSelectionControls") // issue #390 (round 190ut, LYNX extra, off)
+        rackgroup::plainGestures() = on;
+    else if (key == "selectToolResizes") // issue #273 (round 190sr, LYNX extra)
+        gesture::selectToolResizes() = on;
+    else if (key == "pinnedActions") // round 190ss (#352)
+        toolbarextras::pinnedActions = on;
+    else if (key == "keyboardMiddleClick") // round 190ss (#307)
+        toolbarextras::keyboardMiddleClick = on;
+    else if (key == "headerRoom") // round 190ss (#300)
+        toolbarextras::headerRoom = on;
+    else if (key == "commandMarkers") // issue #304 (round 190sv, LYNX extra)
+        markers::commandMarkersOn() = on;
+    else if (key == "rangeMarkers") // issue #304 (round 190sv, LYNX extra)
+        markers::rangeMarkersOn() = on;
     else
         return false;
     return true;
@@ -197,6 +286,21 @@ bool readUiOption (const juce::String& key, bool on)
 
 bool readUiValue (const juce::String& key, const juce::String& value)
 {
+    if (key == "secondaryTimeUnit") // round 190so (#343): the second readout's unit (core/ViewExtras.h)
+    {
+        toolbarextras::secondaryUnit = toolbarextras::unitFromInt (value.getIntValue());
+        return true;
+    }
+    if (key == "trackHeader") // round 190ss (#300): the linked headers' elements (core/TrackHeaderLayout.h)
+    {
+        trackheader::current() = trackheader::Layout::fromString (value.trim().toStdString());
+        return true;
+    }
+    if (key == "clipFades") // round 190tr (#349): Settings › Project › Clip fades and crossfades (core/FadeDefaults.h)
+    {
+        fadedefaults::current() = fadedefaults::Defaults::fromString (value.trim().toStdString());
+        return true;
+    }
     if (key != "headerWidthExtra") // round 190jq (issue #164): px added to the header column's own width
         return false;
     headerwidth::extra = headerwidth::clampExtra (value.getIntValue());
@@ -214,6 +318,7 @@ juce::String uiOptionsText()
            + "\nwToStart=" + juce::String (transportedit::wGoesToStart() ? 1 : 0) // (round 190jz, issue #195)
            + "\nsimpleLoopDetect=" + juce::String (loopanalysis::dropDetects().load() ? 1 : 0) // (round 190kx)
            + "\nescClosesWindows=" + juce::String (escclose::enabled() ? 1 : 0) // (round 190ng, issue #217)
+           + "\nescClearsSelection=" + juce::String (escclose::clearsSelectionFirst() ? 1 : 0) // (round 190td, D1)
            + "\ntrackClipsShown=" + juce::String (trackclips::shownInSelector() ? 1 : 0) // (round 190ne)
            + "\nrulerSeeksAnyTool=" + juce::String (ruler::seekWithAnyTool() ? 1 : 0) // (round 190nq, issue #227)
            + "\nzoomAtSongPosition=" + juce::String (zoomanchor::atSongPosition() ? 1 : 0) // (round 190qr, issue #276)
@@ -228,15 +333,44 @@ juce::String uiOptionsText()
            + "\ntrackStates=" + juce::String (trackstates::patternMenus() ? 1 : 0) // (round 190op, P4)
            + "\ntrackVersions=" + juce::String (trackversions::patternMenus() ? 1 : 0) // (round 190pe, P20)
            + "\nmuteKeyToggles=" + juce::String (mutekeys::toggles() ? 1 : 0) // (round 190oq, issue #249)
+           + "\nplainArrowsMove=" + juce::String (arrowkeys::plainMoves() ? 1 : 0) // (round 190tb)
            + "\nstartPage=" + juce::String (startpage::enabled() ? 1 : 0) // (round 190oq, issue #252)
            + "\nrangeEdits=" + juce::String (rangeedit::patternLayoutOn() ? 1 : 0) // (round 190pa, P14)
            + "\nalwaysCollect=" + juce::String (saveextras::alwaysCollect() ? 1 : 0) // (round 190qo, issue #251)
            + "\nexportNoDialog=" + juce::String (saveextras::exportNoDialog() ? 1 : 0) // (round 190qo, issue #215)
+           + "\nsaveWindowAlways=" + juce::String (saveextras::saveWindowAlways() ? 1 : 0) // (round 190ue, PR #373)
            + "\nsimpleDropStrip=" + juce::String (simpletracks::dropStripAlways ? 1 : 0) // (round 190qu)
            // (round 190qi's lists; rollup 0.1.32 step 3)
            + "\npluginRecent=" + juce::String (pluginpicks::recentShown() ? 1 : 0) + "\npluginOneRow=" + juce::String (pluginpicks::oneRowPerPlugin() ? 1 : 0)
            + "\nbrowserMidiPreview=" + juce::String (midipreview::enabled() ? 1 : 0) + "\nbrowserTabCompletes=" + juce::String (browsertags::tabCompletes() ? 1 : 0)
-           + "\nbrowserDoubleClickAdds=" + juce::String (browserclick::doubleClickAdds() ? 1 : 0); // (round 190se, issue #323)
+           + "\nbrowserDoubleClickAdds=" + juce::String (browserclick::doubleClickAdds() ? 1 : 0) // (round 190se, issue #323)
+           // (round 190so, 0.1.33 block A3)
+           + "\npinnedTracks=" + juce::String (pinned::enabled ? 1 : 0) + "\nplaylistMixerRows=" + juce::String (mixerrows::shown ? 1 : 0)
+           + "\nroutingCables=" + juce::String (routecables::on ? 1 : 0) // (round 190sw, issue #292)
+           + "\nmixerRowsReturns=" + juce::String (mixerrows::returnsShown ? 1 : 0) + "\nmixerRowsMaster=" + juce::String (mixerrows::masterShown ? 1 : 0)
+           + "\nplaylistWideMeters=" + juce::String (widemeter::on ? 1 : 0) + "\ntoolbarMeterValues=" + juce::String (toolbarextras::meterValues ? 1 : 0)
+           + "\nsecondaryTime=" + juce::String (toolbarextras::secondaryTime ? 1 : 0)
+           + "\nsecondaryTimeUnit=" + juce::String (toolbarextras::unitToInt (toolbarextras::secondaryUnit))
+           + "\nmarkerNumberKeys=" + juce::String (markerjump::numberKeys ? 1 : 0) + "\nemptyDoubleClick=" + juce::String (emptyworkspace::doubleClick ? 1 : 0)
+           + "\nalwaysPianoRoll=" + juce::String (patternclipopen::enabled() ? 1 : 0)
+           + "\nslotAltClickDeletes=" + juce::String (slotaltclick::deletes() ? 1 : 0) // (round 190sr, issue #320)
+           + "\nslotDragCopy=" + juce::String (slotdragcopy::enabled() ? 1 : 0) // (round 190ua, issue #370)
+           + "\nrackShiftDragSelection=" + juce::String (rackgroup::shiftDrag() ? 1 : 0) // (round 190ut, issue #390)
+           + "\nrackSelectionControls=" + juce::String (rackgroup::plainGestures() ? 1 : 0)
+           + "\nselectToolResizes=" + juce::String (gesture::selectToolResizes() ? 1 : 0) // (round 190sr, issue #273)
+           // (round 190ss, 0.1.33 block C)
+           + "\npinnedActions=" + juce::String (toolbarextras::pinnedActions ? 1 : 0) + "\nkeyboardMiddleClick=" + juce::String (toolbarextras::keyboardMiddleClick ? 1 : 0)
+           + "\nheaderRoom=" + juce::String (toolbarextras::headerRoom ? 1 : 0)
+           + "\ntrackHeader=" + juce::String (trackheader::current().toString())
+           + "\nclipFades=" + juce::String (fadedefaults::current().toString()) // (round 190tr, #349)
+           + "\nsliceEscape=" + juce::String (sliceextras::escapeCancels ? 1 : 0) + "\nsliceHoverLine=" + juce::String (sliceextras::hoverLine ? 1 : 0)
+           + "\nfileMarkerHints=" + juce::String (filemarkers::hintsOn ? 1 : 0) + "\nstretchSpeeds=" + juce::String (clipwarp::showSpeeds ? 1 : 0)
+           + "\ntrackDragMoves=" + juce::String (trackmovedrag::plainDragMoves ? 1 : 0) + "\npasteOsFiles=" + juce::String (ospaste::enabled ? 1 : 0) // (round 190tp)
+           + "\nstretchGrip=" + juce::String (stretchgrip::patternOn ? 1 : 0) + "\nstretchGripOther=" + juce::String (stretchgrip::otherOn ? 1 : 0)
+           + "\nlatencyTransport=" + juce::String (latencytransport::patternOn.load() ? 1 : 0) // (round 190te, issue #356)
+           + "\nlatencyTransportOther=" + juce::String (latencytransport::otherOn.load() ? 1 : 0)
+           + "\ncommandMarkers=" + juce::String (markers::commandMarkersOn() ? 1 : 0) // (round 190sv, issue #304)
+           + "\nrangeMarkers=" + juce::String (markers::rangeMarkersOn() ? 1 : 0);
 }
 
 std::optional<bool> extraOn (std::string_view id)
@@ -261,6 +395,8 @@ std::optional<bool> extraOn (std::string_view id)
         return loopanalysis::dropDetects().load();
     if (id == "general.escCloses") // round 190ng (issue #217)
         return escclose::enabled();
+    if (id == "general.escClearsSelection") // round 190td (D1)
+        return escclose::clearsSelectionFirst();
     if (id == "playlist.rulerSeeksAnyTool") // round 190nq (issue #227)
         return ruler::seekWithAnyTool();
     if (id == "editing.zoomAtSongPosition") // round 190qr (issue #276)
@@ -289,6 +425,8 @@ std::optional<bool> extraOn (std::string_view id)
         return trackversions::patternMenus();
     if (id == "editing.muteKeyToggles") // round 190oq (issue #249)
         return mutekeys::toggles();
+    if (id == "editing.plainArrowsMove") // round 190tb
+        return arrowkeys::plainMoves();
     if (id == "general.startPage") // round 190oq (issue #252)
         return startpage::enabled();
     if (id == "playlist.rangeEdits") // round 190pa (P14)
@@ -297,6 +435,8 @@ std::optional<bool> extraOn (std::string_view id)
         return saveextras::alwaysCollect();
     if (id == "export.noDialog") // round 190qo (issue #215)
         return saveextras::exportNoDialog();
+    if (id == "file.saveWindowAlways") // round 190ue (PR #373)
+        return saveextras::saveWindowAlways();
     if (id == "simple.dropStrip") // round 190qu
         return simpletracks::dropStripAlways;
     if (id == "plugins.recent") // round 190qi (rollup 0.1.32 step 3)
@@ -309,6 +449,71 @@ std::optional<bool> extraOn (std::string_view id)
         return browsertags::tabCompletes();
     if (id == "browser.doubleClickAdds") // round 190se (issue #323)
         return browserclick::doubleClickAdds();
+    // round 190so (0.1.33 block A3)
+    if (id == "playlist.pinnedTracks")
+        return pinned::enabled;
+    if (id == "playlist.mixerRows")
+        return mixerrows::shown;
+    if (id == "playlist.routingCables") // round 190sw (issue #292)
+        return routecables::on;
+    if (id == "playlist.wideMeters")
+        return widemeter::on;
+    if (id == "toolbar.meterValues")
+        return toolbarextras::meterValues;
+    if (id == "toolbar.pinnedActions") // round 190ss
+        return toolbarextras::pinnedActions;
+    if (id == "toolbar.keyboardMiddleClick")
+        return toolbarextras::keyboardMiddleClick;
+    if (id == "playlist.headerRoom")
+        return toolbarextras::headerRoom;
+    if (id == "clipFades.imported") // round 190tr (#349)
+        return fadedefaults::current().imported;
+    if (id == "clipFades.recorded")
+        return fadedefaults::current().recorded;
+    if (id == "clipFades.split")
+        return fadedefaults::current().split;
+    if (id == "toolbar.secondaryTime")
+        return toolbarextras::secondaryTime;
+    if (id == "playlist.markerNumberKeys")
+        return markerjump::numberKeys;
+    if (id == "general.emptyDoubleClick")
+        return emptyworkspace::doubleClick;
+    if (id == "playlist.sliceEscape") // round 190st (#339)
+        return sliceextras::escapeCancels;
+    if (id == "playlist.sliceHoverLine") // round 190st (#340)
+        return sliceextras::hoverLine;
+    if (id == "playlist.fileMarkerHints") // round 190st (#316)
+        return filemarkers::hintsOn;
+    if (id == "playlist.stretchSpeeds") // round 190st (#314)
+        return clipwarp::showSpeeds;
+    if (id == "playlist.dragMovesTracks") // round 190tp (#365)
+        return trackmovedrag::plainDragMoves;
+    if (id == "editing.pasteOsFiles") // round 190tp (#366)
+        return ospaste::enabled;
+    if (id == "playlist.stretchGrip") // round 190st (#291)
+        return stretchgrip::patternOn;
+    if (id == "playlist.stretchGripOther")
+        return stretchgrip::otherOn;
+    if (id == "plugins.latencyTransport") // round 190te (#356)
+        return latencytransport::patternOn.load();
+    if (id == "plugins.latencyTransportOther")
+        return latencytransport::otherOn.load();
+    if (id == "playlist.alwaysPianoRoll")
+        return patternclipopen::enabled();
+    if (id == "mixer.altClickDeletes") // round 190sr (issue #320)
+        return slotaltclick::deletes();
+    if (id == "mixer.slotDragCopy") // round 190ua (issue #370)
+        return slotdragcopy::enabled();
+    if (id == "rack.shiftDragSelection") // round 190ut (issue #390)
+        return rackgroup::shiftDrag();
+    if (id == "rack.selectionControls")
+        return rackgroup::plainGestures();
+    if (id == "editing.selectToolResizes") // round 190sr (issue #273)
+        return gesture::selectToolResizes();
+    if (id == "markers.commands") // round 190sv (issue #304)
+        return markers::commandMarkersOn();
+    if (id == "markers.range") // round 190sv (issue #304)
+        return markers::rangeMarkersOn();
     return std::nullopt;
 }
 
@@ -338,6 +543,8 @@ bool setExtra (std::string_view id, bool on)
         loopanalysis::dropDetects() = on;
     else if (id == "general.escCloses") // round 190ng (issue #217)
         escclose::enabled() = on;
+    else if (id == "general.escClearsSelection") // round 190td (D1)
+        escclose::clearsSelectionFirst() = on;
     else if (id == "playlist.rulerSeeksAnyTool") // round 190nq (issue #227)
         ruler::seekWithAnyTool() = on;
     else if (id == "editing.zoomAtSongPosition") // round 190qr (issue #276)
@@ -366,6 +573,8 @@ bool setExtra (std::string_view id, bool on)
         trackversions::patternMenus() = on;
     else if (id == "editing.muteKeyToggles") // round 190oq (issue #249)
         mutekeys::setToggles (on);
+    else if (id == "editing.plainArrowsMove") // round 190tb
+        arrowkeys::setPlainMoves (on);
     else if (id == "general.startPage") // round 190oq (issue #252)
         startpage::setEnabled (on);
     else if (id == "playlist.rangeEdits") // round 190pa (P14)
@@ -374,6 +583,8 @@ bool setExtra (std::string_view id, bool on)
         saveextras::setAlwaysCollect (on);
     else if (id == "export.noDialog") // round 190qo (issue #215)
         saveextras::setExportNoDialog (on);
+    else if (id == "file.saveWindowAlways") // round 190ue (PR #373)
+        saveextras::setSaveWindowAlways (on);
     else if (id == "simple.dropStrip") // round 190qu
         simpletracks::dropStripAlways = on;
     else if (id == "plugins.recent") // round 190qi's lists (rollup 0.1.32 step 3; the lists read them when they open)
@@ -386,6 +597,72 @@ bool setExtra (std::string_view id, bool on)
         browsertags::tabCompletes() = on;
     else if (id == "browser.doubleClickAdds") // round 190se (issue #323)
         browserclick::doubleClickAdds() = on;
+    else if (id == "playlist.pinnedTracks") // round 190so (#293)
+        pinned::enabled = on;
+    else if (id == "playlist.mixerRows") // round 190so (#294, kainproctor)
+        mixerrows::shown = on;
+    else if (id == "playlist.routingCables") // round 190sw (issue #292)
+        routecables::on = on;
+    else if (id == "playlist.wideMeters") // round 190so (#295)
+        widemeter::on = on;
+    else if (id == "toolbar.meterValues") // round 190so (#294)
+        toolbarextras::meterValues = on;
+    else if (id == "toolbar.pinnedActions") // round 190ss (#352)
+        toolbarextras::pinnedActions = on;
+    else if (id == "toolbar.keyboardMiddleClick") // round 190ss (#307)
+        toolbarextras::keyboardMiddleClick = on;
+    else if (id == "playlist.headerRoom") // round 190ss (#300)
+        toolbarextras::headerRoom = on;
+    else if (id == "clipFades.imported") // round 190tr (#349)
+        fadedefaults::current().imported = on;
+    else if (id == "clipFades.recorded")
+        fadedefaults::current().recorded = on;
+    else if (id == "clipFades.split")
+        fadedefaults::current().split = on;
+    else if (id == "toolbar.secondaryTime") // round 190so (#343)
+        toolbarextras::secondaryTime = on;
+    else if (id == "playlist.markerNumberKeys") // round 190so (#312)
+        markerjump::numberKeys = on;
+    else if (id == "general.emptyDoubleClick") // round 190so (#305)
+        emptyworkspace::doubleClick = on;
+    else if (id == "playlist.sliceEscape") // round 190st (#339)
+        sliceextras::escapeCancels = on;
+    else if (id == "playlist.sliceHoverLine") // round 190st (#340)
+        sliceextras::hoverLine = on;
+    else if (id == "playlist.fileMarkerHints") // round 190st (#316)
+        filemarkers::hintsOn = on;
+    else if (id == "playlist.stretchSpeeds") // round 190st (#314)
+        clipwarp::showSpeeds = on;
+    else if (id == "playlist.dragMovesTracks") // round 190tp (#365)
+        trackmovedrag::plainDragMoves = on;
+    else if (id == "editing.pasteOsFiles") // round 190tp (#366)
+        ospaste::enabled = on;
+    else if (id == "playlist.stretchGrip") // round 190st (#291)
+        stretchgrip::patternOn = on;
+    else if (id == "playlist.stretchGripOther")
+        stretchgrip::otherOn = on;
+    else if (id == "plugins.latencyTransport") // round 190te (#356)
+        latencytransport::patternOn.store (on);
+    else if (id == "plugins.latencyTransportOther")
+        latencytransport::otherOn.store (on);
+    else if (id == "playlist.alwaysPianoRoll")
+        patternclipopen::enabled() = on;
+    else if (id == "mixer.altClickDeletes") // round 190sr (issue #320)
+        slotaltclick::deletes() = on;
+    else if (id == "mixer.slotDragCopy") // round 190ua (issue #370)
+        slotdragcopy::enabled() = on;
+    else if (id == "rack.shiftDragSelection") // round 190ut (issue #390)
+        rackgroup::shiftDrag() = on;
+    else if (id == "rack.selectionControls")
+        rackgroup::plainGestures() = on;
+    else if (id == "editing.selectToolResizes") // round 190sr (issue #273)
+        gesture::selectToolResizes() = on;
+    else if (id == "markers.commands" || id == "markers.range") // round 190sv (issue #304)
+    {
+        (id == "markers.commands" ? markers::commandMarkersOn() : markers::rangeMarkersOn()) = on;
+        if (boundEngine != nullptr) // (the audio thread's marker table follows)
+            boundEngine->getTransport().publishMarkers (makeMarkerPlan (boundEngine->getSong()));
+    }
     else
         return false;
     if (onChanged)
@@ -399,7 +676,11 @@ bool runAction (const std::string& id)
 {
     if (id == "playlist.wheelZones" || id == "editing.tempTools" || id == "playlist.midiDrop" || id == "layout.trackOnly" || id == "playlist.headerWidth"
         || id == "playlist.clipLanesFolded" || id == "controlBar.liveScale" // (round 190oo: CS O-3, O-5)
-        || id == "simple.dropStrip") // (round 190qu)
+        || id == "simple.dropStrip" // (round 190qu)
+        || id == "playlist.mixerRows" || id == "playlist.routingCables" || id == "playlist.wideMeters" || id == "toolbar.meterValues" || id == "toolbar.secondaryTime" // (round 190so)
+        || id == "toolbar.pinnedActions" || id == "toolbar.keyboardMiddleClick" || id == "playlist.headerRoom" // (round 190ss)
+        || id == "clipFades.imported" || id == "clipFades.recorded" || id == "clipFades.split" // (round 190tr, #349)
+        || id == "rack.shiftDragSelection" || id == "rack.selectionControls") // (round 190ut, #390)
         return setExtra (id, ! extraOn (id).value_or (true));
     // round 190jq: the pointer-click switch itself (toolbar button, menu, key); on also shows its button
     if (id == "playlist.pointerClick")
